@@ -1,16 +1,25 @@
 import React, { useMemo, useState } from 'react';
-import { Calendar, MapPin, Search, Trophy } from 'lucide-react';
+import { Award, Calendar, Crown, MapPin, Search, Trophy } from 'lucide-react';
 import { DISCIPLINE, GIORNI_EVENTO, getSedeForClasse } from '../data/schoolData';
-import type { Disciplina, GiornoEvento, PartitaTorneo, SedeIstituto } from '../types';
+import type {
+  Disciplina,
+  GaraOlimpiadi,
+  GiornoEvento,
+  PartitaTorneo,
+  SedeIstituto,
+} from '../types';
+import { sortAtletiClassifica } from '../utils/olimpiadiUtils';
 
 interface LiveScoreboardProps {
   partite: PartitaTorneo[];
+  olimpiadiGare?: GaraOlimpiadi[];
   sedeFilter?: '' | SedeIstituto;
   defaultDay?: GiornoEvento;
 }
 
 export const LiveScoreboard: React.FC<LiveScoreboardProps> = ({
   partite,
+  olimpiadiGare = [],
   sedeFilter = '',
   defaultDay,
 }) => {
@@ -70,10 +79,53 @@ export const LiveScoreboard: React.FC<LiveScoreboardProps> = ({
     });
   }, [sedeScopedPartite, disciplinaFilter, giornoFilter, searchQuery]);
 
+  const filteredGareOlimpiadi = useMemo(() => {
+    if (disciplinaFilter !== 'Tutte' && disciplinaFilter !== 'Olimpiadi') return [];
+    const q = searchQuery.trim().toLowerCase();
+    const list = olimpiadiGare.filter((g) => {
+      if (giornoFilter !== 'Tutti' && g.giorno !== giornoFilter) return false;
+      if (sedeFilter) {
+        const hasSedeParticipant =
+          g.atleti.length === 0 ||
+          g.atleti.some((a) => getSedeForClasse(a.classe) === sedeFilter);
+        if (!hasSedeParticipant) return false;
+      }
+      if (q) {
+        const haystack = [
+          g.titolo,
+          g.campo,
+          g.vincitoreNome,
+          g.vincitoreClasse,
+          ...g.atleti.flatMap((a) => [a.nome, a.classe, a.misura ?? '']),
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const rank: Record<GaraOlimpiadi['stato'], number> = {
+      live: 0,
+      in_programma: 1,
+      conclusa: 2,
+    };
+
+    return [...list].sort((a, b) => {
+      if (rank[a.stato] !== rank[b.stato]) return rank[a.stato] - rank[b.stato];
+      if (a.giorno !== b.giorno) return a.giorno - b.giorno;
+      return a.oraInizio.localeCompare(b.oraInizio);
+    });
+  }, [olimpiadiGare, disciplinaFilter, giornoFilter, sedeFilter, searchQuery]);
+
   const liveCount = useMemo(
-    () => sedeScopedPartite.filter((p) => p.stato === 'live').length,
-    [sedeScopedPartite]
+    () =>
+      sedeScopedPartite.filter((p) => p.stato === 'live').length +
+      olimpiadiGare.filter((g) => g.stato === 'live').length,
+    [sedeScopedPartite, olimpiadiGare]
   );
+
+  const totalVisibleItems = filteredPartite.length + filteredGareOlimpiadi.length;
 
   return (
     <section className="space-y-6" aria-label="Risultati Real-Time Tornei">
@@ -157,7 +209,8 @@ export const LiveScoreboard: React.FC<LiveScoreboardProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500 pt-2 border-t border-zinc-100">
           <div className="flex items-center gap-2">
             <span>
-              {filteredPartite.length} {filteredPartite.length === 1 ? 'incontro visualizzato' : 'incontri visualizzati'}
+              {totalVisibleItems}{' '}
+              {totalVisibleItems === 1 ? 'evento visualizzato' : 'eventi visualizzati'}
             </span>
             {sedeFilter && (
               <span className="px-2 py-0.5 rounded bg-zinc-100 text-[#09090B] font-display font-bold text-[11px]">
@@ -171,18 +224,20 @@ export const LiveScoreboard: React.FC<LiveScoreboardProps> = ({
         </div>
       </div>
 
-      {/* Matches Grid */}
-      {filteredPartite.length === 0 ? (
+      {/* Matches & Olimpiadi Grid */}
+      {totalVisibleItems === 0 ? (
         <div className="bg-white border border-zinc-200 rounded-xl p-10 text-center space-y-2">
           <Trophy className="w-8 h-8 text-zinc-300 mx-auto" />
           <p className="font-display font-bold text-[#09090B]">
-            Nessuna partita trovata con questi filtri
+            Nessuna partita o gara trovata con questi filtri
           </p>
           <p className="text-sm text-zinc-500">
             Prova a cambiare disciplina, giorno oppure azzera la ricerca.
           </p>
         </div>
       ) : (
+        <div className="space-y-6">
+          {filteredPartite.length > 0 && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filteredPartite.map((partita) => {
             const isLive = partita.stato === 'live';
@@ -205,6 +260,14 @@ export const LiveScoreboard: React.FC<LiveScoreboardProps> = ({
                     </span>
                     <span aria-hidden="true">·</span>
                     <span className="truncate">{partita.fase}</span>
+                    {partita.tabelloneTitolo && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-display font-bold text-[#FF5500] truncate">
+                          {partita.tabelloneTitolo}
+                        </span>
+                      </>
+                    )}
                   </div>
 
                   {isLive ? (
@@ -271,6 +334,145 @@ export const LiveScoreboard: React.FC<LiveScoreboardProps> = ({
               </article>
             );
           })}
+        </div>
+          )}
+
+          {/* Olimpiadi Individual Races (A Persona — No Bracket) */}
+          {filteredGareOlimpiadi.length > 0 && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-2 px-1">
+                <div className="flex items-center gap-2">
+                  <Award className="w-4 h-4 text-[#FF5500] shrink-0" />
+                  <h3 className="font-display font-extrabold text-sm sm:text-base text-[#09090B]">
+                    Olimpiadi — Gare &amp; Vincitori Individuali (A Persona)
+                  </h3>
+                </div>
+                <span className="font-mono text-xs text-zinc-500 tabular-nums shrink-0 whitespace-nowrap">
+                  {filteredGareOlimpiadi.length}{' '}
+                  {filteredGareOlimpiadi.length === 1 ? 'gara' : 'gare'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {filteredGareOlimpiadi.map((gara) => {
+                  const isLive = gara.stato === 'live';
+                  const isFinished = gara.stato === 'conclusa';
+                  const ranked = sortAtletiClassifica(gara.atleti);
+
+                  return (
+                    <article
+                      key={gara.id}
+                      className={`rounded-xl border p-5 space-y-4 ${
+                        isLive
+                          ? 'surface-active-orange border-[#FF5500]/50'
+                          : 'bg-white border-zinc-200'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-3 pb-3 border-b border-zinc-100">
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-display font-bold uppercase tracking-wider text-[#FF5500]">
+                            Olimpiadi · Individuale
+                          </p>
+                          <h4 className="font-display font-extrabold text-base text-[#09090B] truncate">
+                            {gara.titolo}
+                          </h4>
+                        </div>
+                        {isLive ? (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-[#FF5500] text-white text-[11px] font-display font-extrabold tracking-wider uppercase animate-pulse shrink-0">
+                            <span className="w-1.5 h-1.5 rounded-full bg-white" aria-hidden="true" />
+                            LIVE
+                          </span>
+                        ) : isFinished ? (
+                          <span className="text-[11px] font-display font-bold uppercase tracking-wider text-zinc-500 shrink-0">
+                            Conclusa
+                          </span>
+                        ) : (
+                          <span className="text-[11px] font-display font-bold uppercase tracking-wider text-zinc-600 shrink-0">
+                            In Programma
+                          </span>
+                        )}
+                      </div>
+
+                      {gara.vincitoreNome && (
+                        <div className="rounded-xl bg-[#09090B] text-white px-4 py-3 flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <Crown className="w-4 h-4 text-[#FF7A00] shrink-0" />
+                            <div className="min-w-0">
+                              <p className="text-[10px] font-display font-bold uppercase tracking-wider text-[#FF7A00]">
+                                Vincitore Individuale
+                              </p>
+                              <p className="font-display font-extrabold text-sm truncate">
+                                {gara.vincitoreNome}
+                              </p>
+                            </div>
+                          </div>
+                          <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-[#FF5500] text-white shrink-0">
+                            {gara.vincitoreClasse}
+                          </span>
+                        </div>
+                      )}
+
+                      {ranked.length > 0 && (
+                        <div className="space-y-1.5">
+                          {ranked.slice(0, 6).map((a, idx) => {
+                            const isWinner = gara.vincitoreId === a.id;
+                            return (
+                              <div
+                                key={a.id}
+                                className={`flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs ${
+                                  isWinner
+                                    ? 'bg-[#FFF7F2] border border-[#FF5500]/40 font-bold'
+                                    : 'bg-[#F8FAFC] border border-zinc-100'
+                                }`}
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="font-mono font-bold text-zinc-500 w-5 shrink-0">
+                                    {idx + 1}°
+                                  </span>
+                                  <span className="font-display font-bold text-[#09090B] truncate">
+                                    {a.nome}
+                                  </span>
+                                  <span className="font-mono text-[11px] text-[#FF5500] shrink-0">
+                                    {a.classe}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-2 font-mono shrink-0 tabular-nums">
+                                  {a.misura && (
+                                    <span className="text-zinc-500">{a.misura}</span>
+                                  )}
+                                  <span className="font-extrabold text-[#09090B]">
+                                    {a.punteggio} pt
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      <div className="pt-2 border-t border-zinc-100 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
+                        <div className="flex items-center gap-3">
+                          <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+                            <Calendar className="w-3.5 h-3.5 text-zinc-400" />
+                            Giorno {gara.giorno} · {gara.oraInizio}
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <MapPin className="w-3.5 h-3.5 text-zinc-400" />
+                            {gara.campo}
+                          </span>
+                        </div>
+                        {gara.note && (
+                          <span className="text-zinc-600 italic truncate max-w-full">
+                            {gara.note}
+                          </span>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </section>

@@ -16,6 +16,7 @@ import { CLASSI_ISTITUTO, GIORNI_EVENTO, getClassesForSede } from '../data/schoo
 import type {
   AttivitaClasse,
   ConvocazioneTorneo,
+  GaraOlimpiadi,
   GiornoEvento,
   PartitaTorneo,
   SquadraTorneo,
@@ -38,6 +39,7 @@ interface TeacherDashboardProps {
   partite: PartitaTorneo[];
   squadre?: SquadraTorneo[];
   tabelloni?: TabelloneTorneo[];
+  olimpiadiGare?: GaraOlimpiadi[];
   defaultDay?: GiornoEvento;
   onChangeSede?: (sede: 'Panetti' | 'Pitagora') => Promise<void>;
   onOpenRegulations: () => void;
@@ -50,6 +52,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
   partite,
   squadre = [],
   tabelloni = [],
+  olimpiadiGare = [],
   defaultDay = 1,
   onChangeSede,
   onOpenRegulations,
@@ -286,7 +289,12 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
           </div>
         </div>
       ) : activeTab === 'tornei' ? (
-        <LiveScoreboard partite={partite} sedeFilter={user.sede} defaultDay={defaultDay} />
+        <LiveScoreboard
+          partite={partite}
+          olimpiadiGare={olimpiadiGare}
+          sedeFilter={user.sede}
+          defaultDay={defaultDay}
+        />
       ) : (
         <TournamentBracketView tabelloni={tabelloni} squadre={squadre} />
       )}

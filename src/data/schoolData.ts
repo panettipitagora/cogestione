@@ -24,6 +24,10 @@ export const DISCIPLINE: Disciplina[] = [
   'Olimpiadi',
 ];
 
+export const BRACKET_DISCIPLINES: Disciplina[] = DISCIPLINE.filter(
+  (d) => d !== 'Olimpiadi'
+);
+
 export const GIORNI_EVENTO: { value: GiornoEvento; label: string; shortLabel: string; dateHint: string }[] = [
   { value: 1, label: 'Giorno 1', shortLabel: 'G1', dateHint: 'Apertura Cultura & Ottavi di Finale' },
   { value: 2, label: 'Giorno 2', shortLabel: 'G2', dateHint: 'Laboratori & Eliminazione Diretta' },

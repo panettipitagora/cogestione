@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildBracketDocId,
+  buildLinkedBracketMatchId,
+  buildMatchesFromBracket,
   buildTeamCallups,
   computeBracketSize,
   detectClassFromText,
@@ -10,8 +12,12 @@ import {
   getBracketDocId,
   getRoundLabel,
   getTeamYearBand,
+  parseLinkedBracketMatchId,
   parseTeamMembersInput,
   removeBracketNode,
+  syncBracketFromMatchChange,
+  syncMatchesStateForBracket,
+  syncMatchesStateForDeletedBracket,
   updateBracketNode,
 } from './bracketUtils.ts';
 import type { SquadraTorneo } from '../types.ts';
@@ -236,4 +242,91 @@ test('removeBracketNode removes individual block, clears stale downstream winner
   assert.ok(afterSecond);
   const afterLast = removeBracketNode(afterSecond, 'r1_m0', 'staff');
   assert.equal(afterLast, null);
+});
+
+test('buildMatchesFromBracket and syncMatchesStateForBracket emit only playable nodes and keep Olimpiadi empty', () => {
+  const teams = [
+    makeTeam('t1', 'Alpha', '4 ITIA_A', 'Pallavolo'),
+    makeTeam('t2', 'Beta', '4 ITIA_B', 'Pallavolo'),
+    makeTeam('t3', 'Gamma', '5 ITCM', 'Pallavolo'),
+    makeTeam('t4', 'Delta', '3 ITIA_A', 'Pallavolo'),
+  ];
+  const bracket = generateEliminationBracket('Pallavolo', teams, {
+    id: 'pallavolo_panetti_4_5',
+    titolo: 'Panetti · Quarte e Quinte',
+    sede: 'Panetti',
+    fascia: '4-5',
+  });
+
+  // Only the 2 Semifinali are playable; Finale has Da definire slots
+  const synced = syncMatchesStateForBracket(bracket, []);
+  assert.equal(synced.upserts.length, 2);
+  assert.equal(synced.deleteIds.length, 0);
+  assert.equal(synced.nextPartite.length, 2);
+  assert.equal(synced.nextPartite[0].id, buildLinkedBracketMatchId('pallavolo_panetti_4_5', 'r0_m0'));
+  assert.equal(synced.nextPartite[0].tabelloneTitolo, 'Panetti · Quarte e Quinte');
+
+  const parsed = parseLinkedBracketMatchId(synced.nextPartite[0].id);
+  assert.deepEqual(parsed, { sanitizedBracketId: 'pallavolo_panetti_4_5', nodeId: 'r0_m0' });
+
+  // Olimpiadi never builds bracket matches
+  const olimpiadiBracket = { ...bracket, disciplina: 'Olimpiadi' as const };
+  assert.equal(buildMatchesFromBracket(olimpiadiBracket).length, 0);
+});
+
+test('syncBracketFromMatchChange concludes semis in Partite, unlocks Finale into Partite, and cleans up on reopen or delete', () => {
+  const teams = [
+    makeTeam('t1', 'Alpha', '4 ITIA_A', 'Calcio'),
+    makeTeam('t2', 'Beta', '4 ITIA_B', 'Calcio'),
+    makeTeam('t3', 'Gamma', '5 ITCM', 'Calcio'),
+    makeTeam('t4', 'Delta', '3 ITIA_A', 'Calcio'),
+  ];
+  const initialBracket = generateEliminationBracket('Calcio', teams, { id: 'calcio' });
+  let partite = syncMatchesStateForBracket(initialBracket, []).nextPartite;
+  assert.equal(partite.length, 2);
+
+  // Referee finishes semi 1: Alpha 3 - 1 Gamma
+  const semi1 = {
+    ...partite[0],
+    punteggioA: 3,
+    punteggioB: 1,
+    stato: 'conclusa' as const,
+    updatedBy: 'arbitro@panettipitagora.edu.it',
+  };
+  let nextBracket = syncBracketFromMatchChange(semi1, [initialBracket])!;
+  assert.equal(nextBracket.nodes.find((n) => n.id === 'r0_m0')?.winnerSlot, 'A');
+  assert.equal(nextBracket.nodes.find((n) => n.id === 'r1_m0')?.slotA.squadraNome, 'Alpha');
+
+  // Referee finishes semi 2: Beta 2 - 0 Delta -> Finale now has both teams & unlocks in Partite!
+  const semi2 = {
+    ...partite[1],
+    punteggioA: 2,
+    punteggioB: 0,
+    stato: 'conclusa' as const,
+    updatedBy: 'arbitro@panettipitagora.edu.it',
+  };
+  nextBracket = syncBracketFromMatchChange(semi2, [nextBracket])!;
+  const syncAfterSemis = syncMatchesStateForBracket(nextBracket, [semi1, semi2]);
+  partite = syncAfterSemis.nextPartite;
+  assert.equal(partite.length, 3);
+  const finaleMatch = partite.find((p) => p.tabelloneNodeId === 'r1_m0');
+  assert.ok(finaleMatch);
+  assert.equal(finaleMatch.squadraA, 'Alpha');
+  assert.equal(finaleMatch.squadraB, 'Beta');
+
+  // Reopen semi 2 to live -> clears winnerSlot & deletes unlocked Finale from Partite
+  const reopenedSemi2 = { ...semi2, stato: 'live' as const };
+  nextBracket = syncBracketFromMatchChange(reopenedSemi2, [nextBracket])!;
+  const syncAfterReopen = syncMatchesStateForBracket(
+    nextBracket,
+    partite.map((p) => (p.id === reopenedSemi2.id ? reopenedSemi2 : p))
+  );
+  assert.equal(syncAfterReopen.deleteIds.length, 1);
+  assert.equal(syncAfterReopen.deleteIds[0], finaleMatch.id);
+  assert.equal(syncAfterReopen.nextPartite.length, 2);
+
+  // Deleting entire bracket removes all remaining linked matches
+  const afterDelete = syncMatchesStateForDeletedBracket('calcio', syncAfterReopen.nextPartite);
+  assert.equal(afterDelete.deleteIds.length, 2);
+  assert.equal(afterDelete.nextPartite.length, 0);
 });

@@ -5,6 +5,7 @@ import type {
   ConvocazioneTorneo,
   Disciplina,
   FasciaClassi,
+  PartitaTorneo,
   SedeIstituto,
   SquadraTorneo,
   TabelloneTorneo,
@@ -569,3 +570,257 @@ export function removeBracketNode(
     updatedBy,
   };
 }
+
+export function buildLinkedBracketMatchId(bracketId: string, nodeId: string): string {
+  const safeBracket = sanitizeBracketId(bracketId).slice(0, 80);
+  const safeNode = sanitizeBracketId(nodeId).slice(0, 36);
+  return `br_${safeBracket}__${safeNode}`;
+}
+
+export function isBracketLinkedMatch(
+  match: Pick<PartitaTorneo, 'id' | 'tabelloneId'>
+): boolean {
+  return Boolean(match.tabelloneId) || match.id.startsWith('br_');
+}
+
+export function parseLinkedBracketMatchId(
+  matchId: string
+): { sanitizedBracketId: string; nodeId: string } | null {
+  if (!matchId.startsWith('br_')) return null;
+  const sepIndex = matchId.lastIndexOf('__');
+  if (sepIndex <= 3) return null;
+  const sanitizedBracketId = matchId.slice(3, sepIndex);
+  const nodeId = matchId.slice(sepIndex + 2);
+  if (!sanitizedBracketId || !nodeId) return null;
+  return { sanitizedBracketId, nodeId };
+}
+
+export function isPlayableBracketNode(node: BracketMatchNode): boolean {
+  if (node.slotA.isBye || node.slotB.isBye) return false;
+  const nameA = node.slotA.squadraNome.trim();
+  const nameB = node.slotB.squadraNome.trim();
+  if (!nameA || !nameB) return false;
+  if (nameA === 'Da definire' || nameB === 'Da definire') return false;
+  if (node.slotA.classe.trim().length < 2 || node.slotB.classe.trim().length < 2) {
+    return false;
+  }
+  return true;
+}
+
+export function buildMatchesFromBracket(
+  bracket: TabelloneTorneo,
+  existingPartite: PartitaTorneo[] = []
+): PartitaTorneo[] {
+  if (bracket.disciplina === 'Olimpiadi' || !bracket.visibile) {
+    return [];
+  }
+
+  const existingById = new Map(existingPartite.map((p) => [p.id, p]));
+  const titolo = getBracketDisplayTitle(bracket).slice(0, 100);
+  const result: PartitaTorneo[] = [];
+
+  for (const node of bracket.nodes) {
+    if (!isPlayableBracketNode(node)) continue;
+    const matchId = buildLinkedBracketMatchId(bracket.id, node.id);
+    const prev = existingById.get(matchId);
+    const giorno = node.giorno ?? 1;
+    const oraInizio =
+      node.oraInizio && /^[0-2]\d:[0-5]\d$/.test(node.oraInizio)
+        ? node.oraInizio
+        : '10:00';
+    const campo = (node.campo ?? 'Campo Centrale').trim().slice(0, 100) || 'Campo Centrale';
+    const fase = (node.fase || 'Torneo').trim().slice(0, 60) || 'Torneo';
+
+    result.push({
+      id: matchId,
+      disciplina: bracket.disciplina,
+      giorno,
+      fase,
+      oraInizio,
+      campo,
+      squadraA: node.slotA.squadraNome.trim().slice(0, 80),
+      classeA: node.slotA.classe.trim().slice(0, 20),
+      squadraB: node.slotB.squadraNome.trim().slice(0, 80),
+      classeB: node.slotB.classe.trim().slice(0, 20),
+      punteggioA: Math.max(0, Math.min(999, Math.floor(node.punteggioA || 0))),
+      punteggioB: Math.max(0, Math.min(999, Math.floor(node.punteggioB || 0))),
+      stato: node.stato,
+      note: prev?.note ?? '',
+      tabelloneId: bracket.id.slice(0, 120),
+      tabelloneNodeId: node.id.slice(0, 40),
+      tabelloneTitolo: titolo,
+      visibile: bracket.visibile,
+      updatedBy: bracket.updatedBy,
+    });
+  }
+
+  return result;
+}
+
+function matchesEqualForSync(a: PartitaTorneo, b: PartitaTorneo): boolean {
+  return (
+    a.disciplina === b.disciplina &&
+    a.giorno === b.giorno &&
+    a.fase === b.fase &&
+    a.oraInizio === b.oraInizio &&
+    a.campo === b.campo &&
+    a.squadraA === b.squadraA &&
+    a.classeA === b.classeA &&
+    a.squadraB === b.squadraB &&
+    a.classeB === b.classeB &&
+    a.punteggioA === b.punteggioA &&
+    a.punteggioB === b.punteggioB &&
+    a.stato === b.stato &&
+    (a.tabelloneId ?? '') === (b.tabelloneId ?? '') &&
+    (a.tabelloneNodeId ?? '') === (b.tabelloneNodeId ?? '') &&
+    (a.tabelloneTitolo ?? '') === (b.tabelloneTitolo ?? '') &&
+    a.visibile === b.visibile
+  );
+}
+
+function isMatchLinkedToBracketId(match: PartitaTorneo, bracketId: string): boolean {
+  if (match.tabelloneId && match.tabelloneId === bracketId) return true;
+  const sanitized = sanitizeBracketId(bracketId).slice(0, 80);
+  const parsed = parseLinkedBracketMatchId(match.id);
+  return Boolean(parsed && parsed.sanitizedBracketId === sanitized);
+}
+
+export function syncMatchesStateForBracket(
+  bracket: TabelloneTorneo,
+  currentPartite: PartitaTorneo[]
+): {
+  nextPartite: PartitaTorneo[];
+  upserts: Array<{ match: PartitaTorneo; isNew: boolean }>;
+  deleteIds: string[];
+} {
+  const desired = buildMatchesFromBracket(bracket, currentPartite);
+  const desiredMap = new Map(desired.map((m) => [m.id, m]));
+  const existingMap = new Map(currentPartite.map((p) => [p.id, p]));
+
+  const upserts: Array<{ match: PartitaTorneo; isNew: boolean }> = [];
+  for (const desiredMatch of desired) {
+    const existing = existingMap.get(desiredMatch.id);
+    if (!existing) {
+      upserts.push({ match: desiredMatch, isNew: true });
+    } else if (!matchesEqualForSync(existing, desiredMatch)) {
+      upserts.push({
+        match: {
+          ...existing,
+          ...desiredMatch,
+        },
+        isNew: false,
+      });
+    }
+  }
+
+  const deleteIds: string[] = [];
+  for (const existing of currentPartite) {
+    if (isMatchLinkedToBracketId(existing, bracket.id) && !desiredMap.has(existing.id)) {
+      deleteIds.push(existing.id);
+    }
+  }
+
+  const deleteSet = new Set(deleteIds);
+  const upsertMap = new Map(upserts.map((u) => [u.match.id, u.match]));
+
+  const nextPartite = currentPartite
+    .filter((p) => !deleteSet.has(p.id))
+    .map((p) => upsertMap.get(p.id) ?? p);
+
+  for (const u of upserts) {
+    if (u.isNew) {
+      nextPartite.push(u.match);
+    }
+  }
+
+  return { nextPartite, upserts, deleteIds };
+}
+
+export function syncMatchesStateForDeletedBracket(
+  bracketId: string,
+  currentPartite: PartitaTorneo[]
+): { nextPartite: PartitaTorneo[]; deleteIds: string[] } {
+  const deleteIds = currentPartite
+    .filter((p) => isMatchLinkedToBracketId(p, bracketId))
+    .map((p) => p.id);
+  const deleteSet = new Set(deleteIds);
+  return {
+    nextPartite: currentPartite.filter((p) => !deleteSet.has(p.id)),
+    deleteIds,
+  };
+}
+
+export function syncBracketFromMatchChange(
+  match: PartitaTorneo,
+  currentTabelloni: TabelloneTorneo[]
+): TabelloneTorneo | null {
+  const parsed = parseLinkedBracketMatchId(match.id);
+  const targetBracket = currentTabelloni.find((b) => {
+    if (match.tabelloneId && b.id === match.tabelloneId) return true;
+    if (parsed && sanitizeBracketId(b.id).slice(0, 80) === parsed.sanitizedBracketId) {
+      return true;
+    }
+    return false;
+  });
+  if (!targetBracket) return null;
+
+  const targetNodeId = match.tabelloneNodeId || parsed?.nodeId;
+  if (!targetNodeId) return null;
+
+  const targetNode = targetBracket.nodes.find((n) => n.id === targetNodeId);
+  if (!targetNode) return null;
+
+  let winnerSlot: '' | 'A' | 'B' = '';
+  if (match.stato === 'conclusa') {
+    if (match.punteggioA > match.punteggioB) {
+      winnerSlot = 'A';
+    } else if (match.punteggioB > match.punteggioA) {
+      winnerSlot = 'B';
+    } else {
+      winnerSlot = targetNode.winnerSlot ?? '';
+    }
+  } else {
+    winnerSlot = '';
+  }
+
+  const slotA: BracketSlot =
+    match.squadraA !== targetNode.slotA.squadraNome ||
+    match.classeA !== targetNode.slotA.classe
+      ? {
+          ...targetNode.slotA,
+          squadraNome: match.squadraA,
+          classe: match.classeA,
+          isBye: false,
+        }
+      : targetNode.slotA;
+
+  const slotB: BracketSlot =
+    match.squadraB !== targetNode.slotB.squadraNome ||
+    match.classeB !== targetNode.slotB.classe
+      ? {
+          ...targetNode.slotB,
+          squadraNome: match.squadraB,
+          classe: match.classeB,
+          isBye: false,
+        }
+      : targetNode.slotB;
+
+  return updateBracketNode(
+    targetBracket,
+    targetNodeId,
+    {
+      slotA,
+      slotB,
+      punteggioA: match.punteggioA,
+      punteggioB: match.punteggioB,
+      stato: match.stato,
+      winnerSlot,
+      giorno: match.giorno,
+      oraInizio: match.oraInizio,
+      campo: match.campo,
+      fase: match.fase,
+    },
+    match.updatedBy
+  );
+}
+

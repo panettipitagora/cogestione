@@ -10,6 +10,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { MatchStatus, PartitaTorneo } from '../types';
+import { isBracketLinkedMatch } from '../utils/bracketUtils';
 
 interface RefereeScoreboardModalProps {
   match: PartitaTorneo;
@@ -47,6 +48,7 @@ export const RefereeScoreboardModal: React.FC<RefereeScoreboardModalProps> = ({
   }, [onClose]);
 
   const isLive = match.stato === 'live';
+  const isLinkedBracket = isBracketLinkedMatch(match);
 
   const handleSaveManualScores = (e: React.FormEvent) => {
     e.preventDefault();
@@ -86,21 +88,26 @@ export const RefereeScoreboardModal: React.FC<RefereeScoreboardModalProps> = ({
             </p>
             <p className="font-mono text-[11px] text-zinc-500 truncate tabular-nums">
               G{match.giorno} {match.oraInizio} · {match.campo}
+              {match.tabelloneTitolo ? ` · ${match.tabelloneTitolo}` : ''}
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setConfirmDelete((prev) => !prev)}
-            aria-label="Elimina incontro"
-            className="min-h-[44px] min-w-[44px] rounded-xl text-zinc-500 hover:text-red-600 hover:bg-red-50 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
+          {isLinkedBracket ? (
+            <div className="w-[44px] shrink-0" aria-hidden="true" />
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmDelete((prev) => !prev)}
+              aria-label="Elimina incontro"
+              className="min-h-[44px] min-w-[44px] rounded-xl text-zinc-500 hover:text-red-600 hover:bg-red-50 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
-        {/* Delete confirmation strip */}
-        {confirmDelete && (
+        {/* Delete confirmation strip (only for standalone non-bracket matches) */}
+        {!isLinkedBracket && confirmDelete && (
           <div className="bg-red-50 border-b border-red-200 px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
             <span className="text-xs font-semibold text-red-800">
               Eliminare definitivamente questo incontro?

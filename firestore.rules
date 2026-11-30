@@ -74,6 +74,10 @@ service cloud.firestore {
       return d is string && d in ['Calcio', 'Pallavolo', 'Ping Pong', 'Scacchi', 'Olimpiadi'];
     }
 
+    function isValidBracketDisciplina(d) {
+      return d is string && d in ['Calcio', 'Pallavolo', 'Ping Pong', 'Scacchi'];
+    }
+
     function isValidTimeStr(t) {
       return t is string && t.size() == 5 && t.matches('^[0-2][0-9]:[0-5][0-9]$');
     }
@@ -175,7 +179,7 @@ service cloud.firestore {
 
     function isValidPartita(data) {
       return data.keys().hasAll(['disciplina', 'giorno', 'fase', 'oraInizio', 'campo', 'squadraA', 'classeA', 'squadraB', 'classeB', 'punteggioA', 'punteggioB', 'stato', 'visibile', 'updatedBy', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['disciplina', 'giorno', 'fase', 'oraInizio', 'campo', 'squadraA', 'classeA', 'squadraB', 'classeB', 'punteggioA', 'punteggioB', 'stato', 'note', 'visibile', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['disciplina', 'giorno', 'fase', 'oraInizio', 'campo', 'squadraA', 'classeA', 'squadraB', 'classeB', 'punteggioA', 'punteggioB', 'stato', 'note', 'tabelloneId', 'tabelloneNodeId', 'tabelloneTitolo', 'visibile', 'updatedBy', 'createdAt', 'updatedAt'])
         && isValidDisciplina(data.disciplina)
         && data.giorno in [1, 2, 3]
         && data.fase is string && data.fase.size() >= 2 && data.fase.size() <= 60
@@ -189,6 +193,9 @@ service cloud.firestore {
         && data.punteggioB is int && data.punteggioB >= 0 && data.punteggioB <= 999
         && data.stato in ['in_programma', 'live', 'conclusa']
         && (!('note' in data) || (data.note is string && data.note.size() <= 300))
+        && (!('tabelloneId' in data) || (data.tabelloneId is string && data.tabelloneId.size() <= 120))
+        && (!('tabelloneNodeId' in data) || (data.tabelloneNodeId is string && data.tabelloneNodeId.size() <= 40))
+        && (!('tabelloneTitolo' in data) || (data.tabelloneTitolo is string && data.tabelloneTitolo.size() <= 100))
         && data.visibile is bool
         && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 160
         && data.createdAt is timestamp
@@ -218,7 +225,7 @@ service cloud.firestore {
     function isValidTabelloneTorneo(data) {
       return data.keys().hasAll(['disciplina', 'totalTeams', 'bracketSize', 'nodes', 'visibile', 'updatedBy', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['disciplina', 'titolo', 'sede', 'fascia', 'totalTeams', 'bracketSize', 'nodes', 'visibile', 'updatedBy', 'createdAt', 'updatedAt'])
-        && isValidDisciplina(data.disciplina)
+        && isValidBracketDisciplina(data.disciplina)
         && (!('titolo' in data) || (data.titolo is string && data.titolo.size() <= 100))
         && (!('sede' in data) || data.sede in ['', 'Panetti', 'Pitagora'])
         && (!('fascia' in data) || data.fascia in ['', '1-3', '4-5'])
@@ -226,6 +233,26 @@ service cloud.firestore {
         && data.bracketSize is int && data.bracketSize in [2, 4, 8, 16, 32]
         && data.nodes is list && data.nodes.size() >= 1 && data.nodes.size() <= 31
         && data.nodes[0] is map
+        && data.visibile is bool
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 160
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGaraOlimpiadi(data) {
+      return data.keys().hasAll(['titolo', 'giorno', 'oraInizio', 'campo', 'stato', 'atleti', 'vincitoreNome', 'vincitoreClasse', 'visibile', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['titolo', 'giorno', 'oraInizio', 'campo', 'stato', 'atleti', 'vincitoreId', 'vincitoreNome', 'vincitoreClasse', 'note', 'visibile', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.titolo is string && data.titolo.size() >= 2 && data.titolo.size() <= 100
+        && data.giorno in [1, 2, 3]
+        && isValidTimeStr(data.oraInizio)
+        && data.campo is string && data.campo.size() >= 1 && data.campo.size() <= 100
+        && data.stato in ['in_programma', 'live', 'conclusa']
+        && data.atleti is list && data.atleti.size() <= 25
+        && (data.atleti.size() == 0 || data.atleti[0] is map)
+        && (!('vincitoreId' in data) || (data.vincitoreId is string && data.vincitoreId.size() <= 80))
+        && data.vincitoreNome is string && data.vincitoreNome.size() <= 120
+        && data.vincitoreClasse is string && data.vincitoreClasse.size() <= 20
+        && (!('note' in data) || (data.note is string && data.note.size() <= 300))
         && data.visibile is bool
         && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 160
         && data.createdAt is timestamp
@@ -412,6 +439,22 @@ service cloud.firestore {
           )
         );
       allow delete: if isValidId(bracketId) && isStaff();
+    }
+
+    match /olimpiadi_gare/{garaId} {
+      allow get: if isValidId(garaId) && (resource.data.visibile == true || isStaff());
+      allow list: if resource.data.visibile == true;
+      allow create: if isValidId(garaId)
+        && isValidGaraOlimpiadi(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isStaff() || isRefereeFor('Olimpiadi'));
+      allow update: if isValidId(garaId)
+        && isValidGaraOlimpiadi(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isStaff() || isRefereeFor('Olimpiadi'));
+      allow delete: if isValidId(garaId) && (isStaff() || isRefereeFor('Olimpiadi'));
     }
 
     match /impostazioni/{settingId} {

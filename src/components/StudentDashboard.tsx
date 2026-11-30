@@ -4,6 +4,7 @@ import { GIORNI_EVENTO, getSedeForClasse } from '../data/schoolData';
 import type {
   AttivitaClasse,
   ConvocazioneTorneo,
+  GaraOlimpiadi,
   GiornoEvento,
   PartitaTorneo,
   SquadraTorneo,
@@ -26,6 +27,7 @@ interface StudentDashboardProps {
   partite: PartitaTorneo[];
   squadre?: SquadraTorneo[];
   tabelloni?: TabelloneTorneo[];
+  olimpiadiGare?: GaraOlimpiadi[];
   defaultDay?: GiornoEvento;
   onOpenRegulations: () => void;
 }
@@ -37,6 +39,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   partite,
   squadre = [],
   tabelloni = [],
+  olimpiadiGare = [],
   defaultDay = 1,
   onOpenRegulations,
 }) => {
@@ -308,7 +311,12 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
           </div>
         </div>
       ) : activeTab === 'tornei' ? (
-        <LiveScoreboard partite={partite} sedeFilter={userSede} defaultDay={defaultDay} />
+        <LiveScoreboard
+          partite={partite}
+          olimpiadiGare={olimpiadiGare}
+          sedeFilter={userSede}
+          defaultDay={defaultDay}
+        />
       ) : (
         <TournamentBracketView
           tabelloni={tabelloni}

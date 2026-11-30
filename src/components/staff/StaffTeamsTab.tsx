@@ -18,6 +18,7 @@ import {
 import type {
   Disciplina,
   FasciaClassi,
+  GaraOlimpiadi,
   GiornoEvento,
   SedeIstituto,
   SquadraTorneo,
@@ -37,12 +38,14 @@ import {
   parseTeamMembersInput,
 } from '../../utils/bracketUtils';
 import { groupClassesByYear } from '../../utils/tournamentUtils';
+import { OlimpiadiIndividualPanel } from '../OlimpiadiIndividualPanel';
 import { TournamentBracketView } from '../TournamentBracketView';
 
 interface StaffTeamsTabProps {
   staffEmail: string;
   squadre: SquadraTorneo[];
   tabelloni: TabelloneTorneo[];
+  olimpiadiGare?: GaraOlimpiadi[];
   onSaveSquadra: (
     team: Omit<SquadraTorneo, 'createdAt' | 'updatedAt'>,
     isNew: boolean,
@@ -55,17 +58,25 @@ interface StaffTeamsTabProps {
     options?: { isStructureReset?: boolean }
   ) => Promise<void>;
   onDeleteTabellone: (id: string) => Promise<void>;
+  onSaveGaraOlimpiadi?: (
+    gara: Omit<GaraOlimpiadi, 'createdAt' | 'updatedAt'>,
+    isNew: boolean
+  ) => Promise<void>;
+  onDeleteGaraOlimpiadi?: (id: string) => Promise<void>;
 }
 
 export const StaffTeamsTab: React.FC<StaffTeamsTabProps> = ({
   staffEmail,
   squadre,
   tabelloni,
+  olimpiadiGare = [],
   onSaveSquadra,
   onDeleteSquadra,
   onSyncTeamCallups,
   onSaveTabellone,
   onDeleteTabellone,
+  onSaveGaraOlimpiadi,
+  onDeleteGaraOlimpiadi,
 }) => {
   const [selectedDisciplina, setSelectedDisciplina] = useState<Disciplina>('Calcio');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -250,7 +261,7 @@ export const StaffTeamsTab: React.FC<StaffTeamsTabProps> = ({
   };
 
   const handleGenerateBracket = async (shuffle: boolean) => {
-    if (eligibleTeams.length === 0) return;
+    if (selectedDisciplina === 'Olimpiadi' || eligibleTeams.length === 0) return;
     setGenerating(true);
     setFeedbackMsg(null);
     try {
@@ -322,8 +333,9 @@ export const StaffTeamsTab: React.FC<StaffTeamsTabProps> = ({
                     active ? 'text-[#FF7A00]' : 'text-zinc-500'
                   }`}
                 >
-                  {count} sq
-                  {bracketsCount > 1 ? ` · ${bracketsCount} tab` : ''}
+                  {d === 'Olimpiadi'
+                    ? `${olimpiadiGare.length} gare · persona`
+                    : `${count} sq${bracketsCount > 1 ? ` · ${bracketsCount} tab` : ''}`}
                 </span>
               </button>
             );
@@ -337,6 +349,21 @@ export const StaffTeamsTab: React.FC<StaffTeamsTabProps> = ({
           </div>
         )}
       </section>
+
+      {selectedDisciplina === 'Olimpiadi' ? (
+        onSaveGaraOlimpiadi && onDeleteGaraOlimpiadi ? (
+          <OlimpiadiIndividualPanel
+            gare={olimpiadiGare}
+            userEmail={staffEmail}
+            canEditStructure
+            canScore
+            defaultDay={giornoDefault}
+            onSaveGara={onSaveGaraOlimpiadi}
+            onDeleteGara={onDeleteGaraOlimpiadi}
+          />
+        ) : null
+      ) : (
+        <>
 
       {/* Form + Teams List Split */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -903,6 +930,8 @@ export const StaffTeamsTab: React.FC<StaffTeamsTabProps> = ({
         controlledBracketId={activeBracketId}
         onSelectBracketId={setActiveBracketId}
       />
+        </>
+      )}
     </div>
   );
 };

@@ -18,6 +18,7 @@ import {
   INITIAL_ATTIVITA_CLASSI,
   INITIAL_CONVOCAZIONI,
   INITIAL_IMPOSTAZIONI,
+  INITIAL_OLIMPIADI_GARE,
   INITIAL_PARTITE,
   INITIAL_SQUADRE,
   INITIAL_TABELLONI,
@@ -27,6 +28,7 @@ import type {
   ConvocazioneTorneo,
   Disciplina,
   DocenteRecord,
+  GaraOlimpiadi,
   ImpostazioniEvento,
   PartitaTorneo,
   PreRole,
@@ -36,6 +38,7 @@ import type {
   TabelloneTorneo,
   UserProfile,
 } from '../types';
+import { sanitizeGaraOlimpiadiPayload } from '../utils/olimpiadiUtils';
 import { buildDefaultDocentiRecords } from '../utils/teacherMatcher';
 import {
   isDemoModeEnabled,
@@ -80,6 +83,7 @@ export function subscribeLimEventData(handlers: {
   onPartite: (items: PartitaTorneo[]) => void;
   onSquadre: (items: SquadraTorneo[]) => void;
   onTabelloni: (items: TabelloneTorneo[]) => void;
+  onOlimpiadiGare?: (items: GaraOlimpiadi[]) => void;
   onImpostazioni: (settings: ImpostazioniEvento) => void;
 }): Unsubscribe[] {
   const firestore = ensureDb();
@@ -165,6 +169,24 @@ export function subscribeLimEventData(handlers: {
     )
   );
 
+  if (handlers.onOlimpiadiGare) {
+    unsubs.push(
+      onSnapshot(
+        query(collection(firestore, 'olimpiadi_gare'), where('visibile', '==', true)),
+        (snap) => {
+          const list: GaraOlimpiadi[] = snap.docs.map((d) => ({
+            ...(d.data() as Omit<GaraOlimpiadi, 'id'>),
+            id: d.id,
+          }));
+          handlers.onOlimpiadiGare?.(list);
+        },
+        (error) => {
+          console.warn('Lettura LIM olimpiadi_gare non riuscita:', error);
+        }
+      )
+    );
+  }
+
   unsubs.push(
     subscribePublicImpostazioni(handlers.onImpostazioni)
   );
@@ -178,6 +200,7 @@ export function subscribeEventData(handlers: {
   onPartite: (items: PartitaTorneo[]) => void;
   onSquadre: (items: SquadraTorneo[]) => void;
   onTabelloni: (items: TabelloneTorneo[]) => void;
+  onOlimpiadiGare?: (items: GaraOlimpiadi[]) => void;
   onImpostazioni: (settings: ImpostazioniEvento) => void;
   onDocenti: (items: DocenteRecord[]) => void;
 }): Unsubscribe[] {
@@ -253,6 +276,22 @@ export function subscribeEventData(handlers: {
       (error) => handleFirestoreError(error, OperationType.LIST, 'tabelloni_tornei')
     )
   );
+
+  if (handlers.onOlimpiadiGare) {
+    unsubs.push(
+      onSnapshot(
+        query(collection(firestore, 'olimpiadi_gare'), where('visibile', '==', true)),
+        (snap) => {
+          const list: GaraOlimpiadi[] = snap.docs.map((d) => ({
+            ...(d.data() as Omit<GaraOlimpiadi, 'id'>),
+            id: d.id,
+          }));
+          handlers.onOlimpiadiGare?.(list);
+        },
+        (error) => handleFirestoreError(error, OperationType.LIST, 'olimpiadi_gare')
+      )
+    );
+  }
 
   unsubs.push(
     onSnapshot(
@@ -570,44 +609,36 @@ export async function savePartitaDoc(
   isNew: boolean
 ): Promise<void> {
   const firestore = ensureDb();
+  const payload = {
+    disciplina: item.disciplina,
+    giorno: item.giorno,
+    fase: item.fase.trim().slice(0, 60),
+    oraInizio: item.oraInizio,
+    campo: item.campo.trim().slice(0, 100),
+    squadraA: item.squadraA.trim().slice(0, 80),
+    classeA: item.classeA.trim().slice(0, 20),
+    squadraB: item.squadraB.trim().slice(0, 80),
+    classeB: item.classeB.trim().slice(0, 20),
+    punteggioA: Math.max(0, Math.min(999, Math.floor(item.punteggioA || 0))),
+    punteggioB: Math.max(0, Math.min(999, Math.floor(item.punteggioB || 0))),
+    stato: item.stato,
+    note: (item.note ?? '').trim().slice(0, 300),
+    tabelloneId: (item.tabelloneId ?? '').trim().slice(0, 120),
+    tabelloneNodeId: (item.tabelloneNodeId ?? '').trim().slice(0, 40),
+    tabelloneTitolo: (item.tabelloneTitolo ?? '').trim().slice(0, 100),
+    visibile: item.visibile,
+    updatedBy: item.updatedBy.trim().slice(0, 160),
+  };
   try {
     if (isNew) {
       await setDoc(doc(firestore, 'partite_tornei', item.id), {
-        disciplina: item.disciplina,
-        giorno: item.giorno,
-        fase: item.fase,
-        oraInizio: item.oraInizio,
-        campo: item.campo,
-        squadraA: item.squadraA,
-        classeA: item.classeA,
-        squadraB: item.squadraB,
-        classeB: item.classeB,
-        punteggioA: item.punteggioA,
-        punteggioB: item.punteggioB,
-        stato: item.stato,
-        note: item.note ?? '',
-        visibile: item.visibile,
-        updatedBy: item.updatedBy,
+        ...payload,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     } else {
       await updateDoc(doc(firestore, 'partite_tornei', item.id), {
-        disciplina: item.disciplina,
-        giorno: item.giorno,
-        fase: item.fase,
-        oraInizio: item.oraInizio,
-        campo: item.campo,
-        squadraA: item.squadraA,
-        classeA: item.classeA,
-        squadraB: item.squadraB,
-        classeB: item.classeB,
-        punteggioA: item.punteggioA,
-        punteggioB: item.punteggioB,
-        stato: item.stato,
-        note: item.note ?? '',
-        visibile: item.visibile,
-        updatedBy: item.updatedBy,
+        ...payload,
         updatedAt: serverTimestamp(),
       });
     }
@@ -726,6 +757,53 @@ export async function deleteTabelloneDoc(id: string): Promise<void> {
     await deleteDoc(doc(firestore, 'tabelloni_tornei', id));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `tabelloni_tornei/${id}`);
+  }
+}
+
+export async function saveGaraOlimpiadiDoc(
+  item: Omit<GaraOlimpiadi, 'createdAt' | 'updatedAt'>,
+  isNew: boolean
+): Promise<void> {
+  const firestore = ensureDb();
+  const safe = sanitizeGaraOlimpiadiPayload(item);
+  const payload = {
+    titolo: safe.titolo,
+    giorno: safe.giorno,
+    oraInizio: safe.oraInizio,
+    campo: safe.campo,
+    stato: safe.stato,
+    atleti: safe.atleti,
+    vincitoreId: safe.vincitoreId ?? '',
+    vincitoreNome: safe.vincitoreNome,
+    vincitoreClasse: safe.vincitoreClasse,
+    note: safe.note ?? '',
+    visibile: safe.visibile,
+    updatedBy: safe.updatedBy,
+  };
+  try {
+    if (isNew) {
+      await setDoc(doc(firestore, 'olimpiadi_gare', safe.id), {
+        ...payload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(doc(firestore, 'olimpiadi_gare', safe.id), {
+        ...payload,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, isNew ? OperationType.CREATE : OperationType.UPDATE, `olimpiadi_gare/${safe.id}`);
+  }
+}
+
+export async function deleteGaraOlimpiadiDoc(id: string): Promise<void> {
+  const firestore = ensureDb();
+  try {
+    await deleteDoc(doc(firestore, 'olimpiadi_gare', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `olimpiadi_gare/${id}`);
   }
 }
 
@@ -874,6 +952,16 @@ export async function syncOfficialDocentiAndSeedIfEmpty(staffEmail: string): Pro
     for (const tab of INITIAL_TABELLONI) {
       const { id, ...rest } = tab;
       batch.set(doc(firestore, 'tabelloni_tornei', id), {
+        ...rest,
+        updatedBy: staffEmail,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      seededCount += 1;
+    }
+    for (const gara of INITIAL_OLIMPIADI_GARE) {
+      const { id, ...rest } = gara;
+      batch.set(doc(firestore, 'olimpiadi_gare', id), {
         ...rest,
         updatedBy: staffEmail,
         createdAt: serverTimestamp(),

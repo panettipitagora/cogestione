@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import {
   DEMO_PRESET_MAP,
@@ -6,6 +6,7 @@ import {
   INITIAL_ATTIVITA_CLASSI,
   INITIAL_CONVOCAZIONI,
   INITIAL_IMPOSTAZIONI,
+  INITIAL_OLIMPIADI_GARE,
   INITIAL_PARTITE,
   INITIAL_PRE_ROLES,
   INITIAL_SEGNALAZIONI,
@@ -27,6 +28,7 @@ import {
   deleteAttivitaClasseDoc,
   deleteConvocazioneDoc,
   deleteDocenteDoc,
+  deleteGaraOlimpiadiDoc,
   deletePartitaDoc,
   deletePreRoleDoc,
   deleteSquadraDoc,
@@ -38,6 +40,7 @@ import {
   saveAttivitaClasseDoc,
   saveConvocazioneDoc,
   saveDocenteDoc,
+  saveGaraOlimpiadiDoc,
   saveImpostazioniDoc,
   savePartitaDoc,
   saveSquadraDoc,
@@ -58,6 +61,7 @@ import type {
   ConvocazioneTorneo,
   DemoPresetId,
   DocenteRecord,
+  GaraOlimpiadi,
   ImpostazioniEvento,
   PartitaTorneo,
   PreRole,
@@ -68,7 +72,12 @@ import type {
   TabelloneTorneo,
   UserProfile,
 } from './types';
-import { buildTeamCallups } from './utils/bracketUtils';
+import {
+  buildTeamCallups,
+  syncBracketFromMatchChange,
+  syncMatchesStateForBracket,
+  syncMatchesStateForDeletedBracket,
+} from './utils/bracketUtils';
 import {
   buildDefaultDocentiRecords,
   isValidSchoolEmail,
@@ -127,8 +136,26 @@ function AppShell() {
   const [partite, setPartite] = useState<PartitaTorneo[]>(INITIAL_PARTITE);
   const [squadre, setSquadre] = useState<SquadraTorneo[]>(INITIAL_SQUADRE);
   const [tabelloni, setTabelloni] = useState<TabelloneTorneo[]>(INITIAL_TABELLONI);
+  const [olimpiadiGare, setOlimpiadiGare] = useState<GaraOlimpiadi[]>(INITIAL_OLIMPIADI_GARE);
   const [impostazioni, setImpostazioni] = useState<ImpostazioniEvento>(INITIAL_IMPOSTAZIONI);
   const [docenti, setDocenti] = useState<DocenteRecord[]>(() => buildDefaultDocentiRecords());
+
+  // Refs prevent stale closures during rapid sequential mobile taps (+1 / status toggles)
+  const partiteRef = useRef<PartitaTorneo[]>(partite);
+  const tabelloniRef = useRef<TabelloneTorneo[]>(tabelloni);
+  const olimpiadiGareRef = useRef<GaraOlimpiadi[]>(olimpiadiGare);
+
+  useEffect(() => {
+    partiteRef.current = partite;
+  }, [partite]);
+
+  useEffect(() => {
+    tabelloniRef.current = tabelloni;
+  }, [tabelloni]);
+
+  useEffect(() => {
+    olimpiadiGareRef.current = olimpiadiGare;
+  }, [olimpiadiGare]);
 
   // Staff-only state
   const [usersList, setUsersList] = useState<UserProfile[]>(DEMO_USERS_SEED);
@@ -298,6 +325,7 @@ function AppShell() {
         onPartite: setPartite,
         onSquadre: setSquadre,
         onTabelloni: setTabelloni,
+        onOlimpiadiGare: setOlimpiadiGare,
         onImpostazioni: (settings) => {
           if (!hasUrlStateOverride) {
             setImpostazioni(settings);
@@ -399,6 +427,7 @@ function AppShell() {
       onPartite: setPartite,
       onSquadre: setSquadre,
       onTabelloni: setTabelloni,
+      onOlimpiadiGare: setOlimpiadiGare,
       onImpostazioni: setImpostazioni,
       onDocenti: setDocenti,
     });
@@ -595,21 +624,88 @@ function AppShell() {
     item: Omit<PartitaTorneo, 'createdAt' | 'updatedAt'>,
     isNew: boolean
   ) => {
-    if (isDemoMode) {
-      setPartite((prev) =>
-        isNew ? [...prev, item] : prev.map((p) => (p.id === item.id ? item : p))
+    const nextPartiteLocal = isNew
+      ? [...partiteRef.current.filter((p) => p.id !== item.id), item]
+      : partiteRef.current.map((p) => (p.id === item.id ? item : p));
+    partiteRef.current = nextPartiteLocal;
+
+    // Check if this match is linked to a tournament bracket node
+    const updatedBracket = syncBracketFromMatchChange(item, tabelloniRef.current);
+    let finalPartite = nextPartiteLocal;
+    let syncedChanges: {
+      upserts: Array<{ match: PartitaTorneo; isNew: boolean }>;
+      deleteIds: string[];
+    } | null = null;
+
+    if (updatedBracket) {
+      tabelloniRef.current = tabelloniRef.current.map((t) =>
+        t.id === updatedBracket.id ? updatedBracket : t
       );
+      const syncRes = syncMatchesStateForBracket(updatedBracket, nextPartiteLocal);
+      finalPartite = syncRes.nextPartite;
+      partiteRef.current = finalPartite;
+      syncedChanges = {
+        upserts: syncRes.upserts.filter((u) => u.match.id !== item.id),
+        deleteIds: syncRes.deleteIds.filter((delId) => delId !== item.id),
+      };
+    }
+
+    if (isDemoMode) {
+      setPartite(finalPartite);
+      if (updatedBracket) {
+        setTabelloni(tabelloniRef.current);
+      }
       return;
     }
-    await savePartitaDoc(item, isNew);
+
+    const ops: Promise<void>[] = [savePartitaDoc(item, isNew)];
+    if (updatedBracket) {
+      // Do NOT pass isStructureReset here so Referees respect Firestore rules (keys: ['nodes', 'updatedBy', 'updatedAt'])
+      ops.push(saveTabelloneDoc(updatedBracket));
+      if (syncedChanges) {
+        for (const u of syncedChanges.upserts) {
+          ops.push(savePartitaDoc(u.match, u.isNew));
+        }
+        for (const delId of syncedChanges.deleteIds) {
+          ops.push(deletePartitaDoc(delId));
+        }
+      }
+    }
+    await Promise.all(ops);
   };
 
   const handleDeletePartita = async (id: string) => {
+    partiteRef.current = partiteRef.current.filter((p) => p.id !== id);
     if (isDemoMode) {
-      setPartite((prev) => prev.filter((p) => p.id !== id));
+      setPartite(partiteRef.current);
       return;
     }
     await deletePartitaDoc(id);
+  };
+
+  const handleSaveGaraOlimpiadi = async (
+    gara: Omit<GaraOlimpiadi, 'createdAt' | 'updatedAt'>,
+    isNew: boolean
+  ) => {
+    const nextList = isNew
+      ? [...olimpiadiGareRef.current.filter((g) => g.id !== gara.id), gara]
+      : olimpiadiGareRef.current.map((g) => (g.id === gara.id ? gara : g));
+    olimpiadiGareRef.current = nextList;
+    if (isDemoMode) {
+      setOlimpiadiGare(nextList);
+      return;
+    }
+    await saveGaraOlimpiadiDoc(gara, isNew);
+  };
+
+  const handleDeleteGaraOlimpiadi = async (id: string) => {
+    const nextList = olimpiadiGareRef.current.filter((g) => g.id !== id);
+    olimpiadiGareRef.current = nextList;
+    if (isDemoMode) {
+      setOlimpiadiGare(nextList);
+      return;
+    }
+    await deleteGaraOlimpiadiDoc(id);
   };
 
   const handleSyncTeamCallups = async (team: SquadraTorneo) => {
@@ -679,24 +775,47 @@ function AppShell() {
     bracket: Omit<TabelloneTorneo, 'createdAt' | 'updatedAt'>,
     options?: { isStructureReset?: boolean }
   ) => {
+    if (bracket.disciplina === 'Olimpiadi') return;
+
+    const exists = tabelloniRef.current.some((t) => t.id === bracket.id);
+    tabelloniRef.current = exists
+      ? tabelloniRef.current.map((t) => (t.id === bracket.id ? bracket : t))
+      : [...tabelloniRef.current, bracket];
+
+    const syncRes = syncMatchesStateForBracket(bracket, partiteRef.current);
+    partiteRef.current = syncRes.nextPartite;
+
     if (isDemoMode) {
-      setTabelloni((prev) => {
-        const exists = prev.some((t) => t.id === bracket.id);
-        return exists
-          ? prev.map((t) => (t.id === bracket.id ? bracket : t))
-          : [...prev, bracket];
-      });
+      setTabelloni(tabelloniRef.current);
+      setPartite(syncRes.nextPartite);
       return;
     }
-    await saveTabelloneDoc(bracket, options);
+
+    await Promise.all([
+      saveTabelloneDoc(bracket, options),
+      ...syncRes.upserts.map((u) => savePartitaDoc(u.match, u.isNew)),
+      ...syncRes.deleteIds.map((delId) => deletePartitaDoc(delId)),
+    ]);
   };
 
   const handleDeleteTabellone = async (id: string) => {
+    tabelloniRef.current = tabelloniRef.current.filter((t) => t.id !== id);
+    const { nextPartite, deleteIds } = syncMatchesStateForDeletedBracket(
+      id,
+      partiteRef.current
+    );
+    partiteRef.current = nextPartite;
+
     if (isDemoMode) {
-      setTabelloni((prev) => prev.filter((t) => t.id !== id));
+      setTabelloni(tabelloniRef.current);
+      setPartite(nextPartite);
       return;
     }
-    await deleteTabelloneDoc(id);
+
+    await Promise.all([
+      deleteTabelloneDoc(id),
+      ...deleteIds.map((delId) => deletePartitaDoc(delId)),
+    ]);
   };
 
   const handleUpdateUser = async (
@@ -862,6 +981,7 @@ function AppShell() {
         partite={partite}
         squadre={squadre}
         tabelloni={tabelloni}
+        olimpiadiGare={olimpiadiGare}
         onSelectLimClass={handleSelectLimClass}
         onSelectLimLab={handleSelectLimLab}
       />
@@ -955,6 +1075,7 @@ function AppShell() {
             partite={partite}
             squadre={squadre}
             tabelloni={tabelloni}
+            olimpiadiGare={olimpiadiGare}
             users={usersList}
             preRoles={preRoles}
             docenti={docenti}
@@ -972,6 +1093,8 @@ function AppShell() {
             onDeleteTabellone={handleDeleteTabellone}
             onSavePartita={handleSavePartita}
             onDeletePartita={handleDeletePartita}
+            onSaveGaraOlimpiadi={handleSaveGaraOlimpiadi}
+            onDeleteGaraOlimpiadi={handleDeleteGaraOlimpiadi}
             onUpdateUser={handleUpdateUser}
             onDeleteUser={handleDeleteUser}
             onUpsertPreRole={handleUpsertPreRole}
@@ -989,10 +1112,13 @@ function AppShell() {
             convocazioni={convocazioni}
             squadre={squadre}
             tabelloni={tabelloni}
+            olimpiadiGare={olimpiadiGare}
             defaultDay={activeEventDay}
             onSavePartita={handleSavePartita}
             onDeletePartita={handleDeletePartita}
             onSaveTabellone={handleSaveTabellone}
+            onSaveGaraOlimpiadi={handleSaveGaraOlimpiadi}
+            onDeleteGaraOlimpiadi={handleDeleteGaraOlimpiadi}
           />
         ) : currentUser.role === 'docente' ? (
           <TeacherDashboard
@@ -1002,6 +1128,7 @@ function AppShell() {
             partite={partite}
             squadre={squadre}
             tabelloni={tabelloni}
+            olimpiadiGare={olimpiadiGare}
             defaultDay={activeEventDay}
             onChangeSede={handleChangeTeacherSede}
             onOpenRegulations={() => setRegulationsOpen(true)}
@@ -1014,6 +1141,7 @@ function AppShell() {
             partite={partite}
             squadre={squadre}
             tabelloni={tabelloni}
+            olimpiadiGare={olimpiadiGare}
             defaultDay={activeEventDay}
             onOpenRegulations={() => setRegulationsOpen(true)}
           />

@@ -13,6 +13,7 @@ import {
 import type {
   ConvocazioneTorneo,
   Disciplina,
+  GaraOlimpiadi,
   GiornoEvento,
   MatchStatus,
   PartitaTorneo,
@@ -20,7 +21,9 @@ import type {
   TabelloneTorneo,
   UserProfile,
 } from '../types';
+import { isBracketLinkedMatch } from '../utils/bracketUtils';
 import { adjustMatchScore, applyAbsoluteScore } from '../utils/tournamentUtils';
+import { OlimpiadiIndividualPanel } from './OlimpiadiIndividualPanel';
 import { RefereeMatchCreator } from './RefereeMatchCreator';
 import { RefereeScoreboardModal } from './RefereeScoreboardModal';
 import { TournamentBracketView } from './TournamentBracketView';
@@ -31,6 +34,7 @@ interface RefereeConsoleProps {
   convocazioni?: ConvocazioneTorneo[];
   squadre?: SquadraTorneo[];
   tabelloni?: TabelloneTorneo[];
+  olimpiadiGare?: GaraOlimpiadi[];
   defaultDay?: GiornoEvento;
   onSavePartita: (
     partita: Omit<PartitaTorneo, 'createdAt' | 'updatedAt'>,
@@ -41,6 +45,11 @@ interface RefereeConsoleProps {
     bracket: Omit<TabelloneTorneo, 'createdAt' | 'updatedAt'>,
     options?: { isStructureReset?: boolean }
   ) => Promise<void>;
+  onSaveGaraOlimpiadi?: (
+    gara: Omit<GaraOlimpiadi, 'createdAt' | 'updatedAt'>,
+    isNew: boolean
+  ) => Promise<void>;
+  onDeleteGaraOlimpiadi?: (id: string) => Promise<void>;
 }
 
 type StatusFilter = 'tutte' | MatchStatus;
@@ -51,12 +60,20 @@ export const RefereeConsole: React.FC<RefereeConsoleProps> = ({
   convocazioni = [],
   squadre = [],
   tabelloni = [],
+  olimpiadiGare = [],
   defaultDay = 1,
   onSavePartita,
   onDeletePartita,
   onSaveTabellone,
+  onSaveGaraOlimpiadi,
+  onDeleteGaraOlimpiadi,
 }) => {
   const assignedDisciplines = user.arbitroTornei;
+  const bracketDisciplines = useMemo<Disciplina[]>(
+    () => assignedDisciplines.filter((d) => d !== 'Olimpiadi'),
+    [assignedDisciplines]
+  );
+  const hasOlimpiadi = assignedDisciplines.includes('Olimpiadi');
   const [section, setSection] = useState<'partite' | 'tabellone' | 'nuova'>('partite');
   const [filterDisciplina, setFilterDisciplina] = useState<'Tutte' | Disciplina>('Tutte');
   const [filterStatus, setFilterStatus] = useState<StatusFilter>('tutte');
@@ -114,6 +131,16 @@ export const RefereeConsole: React.FC<RefereeConsoleProps> = ({
       });
   }, [effectiveMatches, assignedDisciplines, filterDisciplina]);
 
+  const showOlimpiadiSection =
+    hasOlimpiadi && (filterDisciplina === 'Tutte' || filterDisciplina === 'Olimpiadi');
+
+  const scopedOlimpiadiGare = useMemo(() => {
+    if (!hasOlimpiadi) return [];
+    if (filterDisciplina !== 'Tutte' && filterDisciplina !== 'Olimpiadi') return [];
+    if (filterStatus === 'tutte') return olimpiadiGare;
+    return olimpiadiGare.filter((g) => g.stato === filterStatus);
+  }, [hasOlimpiadi, filterDisciplina, filterStatus, olimpiadiGare]);
+
   const statusCounts = useMemo(() => {
     let live = 0;
     let attesa = 0;
@@ -123,13 +150,21 @@ export const RefereeConsole: React.FC<RefereeConsoleProps> = ({
       else if (m.stato === 'in_programma') attesa += 1;
       else concluse += 1;
     }
+    if (showOlimpiadiSection) {
+      for (const g of olimpiadiGare) {
+        if (g.stato === 'live') live += 1;
+        else if (g.stato === 'in_programma') attesa += 1;
+        else concluse += 1;
+      }
+    }
+    const total = disciplineMatches.length + (showOlimpiadiSection ? olimpiadiGare.length : 0);
     return {
-      tutte: disciplineMatches.length,
+      tutte: total,
       live,
       in_programma: attesa,
       conclusa: concluse,
     };
-  }, [disciplineMatches]);
+  }, [disciplineMatches, showOlimpiadiSection, olimpiadiGare]);
 
   const visibleMatches = useMemo(() => {
     if (filterStatus === 'tutte') return disciplineMatches;
@@ -195,6 +230,16 @@ export const RefereeConsole: React.FC<RefereeConsoleProps> = ({
     }
   };
 
+  const handleCreateOlimpiadiRace = async (
+    gara: Omit<GaraOlimpiadi, 'createdAt' | 'updatedAt'>
+  ) => {
+    if (!onSaveGaraOlimpiadi) return;
+    await onSaveGaraOlimpiadi(gara, true);
+    setFilterDisciplina('Tutte');
+    setFilterStatus('tutte');
+    setSection('partite');
+  };
+
   return (
     <div className="space-y-5">
       {/* Touch-First Referee Hero Header */}
@@ -222,7 +267,11 @@ export const RefereeConsole: React.FC<RefereeConsoleProps> = ({
       </section>
 
       {/* Primary Top Mode Switcher (Partite vs Tabellone vs + Nuova Partita) */}
-      <div className="grid grid-cols-3 gap-2 sm:gap-3">
+      <div
+        className={`grid ${
+          bracketDisciplines.length > 0 ? 'grid-cols-3' : 'grid-cols-2'
+        } gap-2 sm:gap-3`}
+      >
         <button
           type="button"
           onClick={() => setSection('partite')}
@@ -233,21 +282,25 @@ export const RefereeConsole: React.FC<RefereeConsoleProps> = ({
           }`}
         >
           <ListChecks className="w-4 h-4 text-[#FF5500] shrink-0" />
-          <span>Partite ({disciplineMatches.length})</span>
+          <span>
+            Partite ({disciplineMatches.length + (hasOlimpiadi ? olimpiadiGare.length : 0)})
+          </span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => setSection('tabellone')}
-          className={`min-h-[50px] px-2.5 sm:px-4 py-2.5 rounded-2xl font-display font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 sm:gap-2 transition-colors whitespace-nowrap cursor-pointer ${
-            section === 'tabellone'
-              ? 'bg-[#09090B] text-white'
-              : 'bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50'
-          }`}
-        >
-          <GitBranch className="w-4 h-4 text-[#FF5500] shrink-0" />
-          <span>Tabellone</span>
-        </button>
+        {bracketDisciplines.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setSection('tabellone')}
+            className={`min-h-[50px] px-2.5 sm:px-4 py-2.5 rounded-2xl font-display font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 sm:gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+              section === 'tabellone'
+                ? 'bg-[#09090B] text-white'
+                : 'bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50'
+            }`}
+          >
+            <GitBranch className="w-4 h-4 text-[#FF5500] shrink-0" />
+            <span>Tabellone</span>
+          </button>
+        )}
 
         <button
           type="button"
@@ -272,16 +325,18 @@ export const RefereeConsole: React.FC<RefereeConsoleProps> = ({
           squadre={squadre}
           userEmail={user.email}
           onCreateMatch={handleCreateMatch}
+          onCreateGaraOlimpiadi={onSaveGaraOlimpiadi ? handleCreateOlimpiadiRace : undefined}
           onCancel={() => setSection('partite')}
         />
-      ) : section === 'tabellone' ? (
+      ) : section === 'tabellone' && bracketDisciplines.length > 0 ? (
         <TournamentBracketView
           tabelloni={tabelloni}
           squadre={squadre}
-          canEditForDiscipline={(d) => assignedDisciplines.includes(d)}
+          canEditForDiscipline={(d) => bracketDisciplines.includes(d)}
           userEmail={user.email}
           onSaveTabellone={onSaveTabellone}
-          initialDisciplina={assignedDisciplines[0]}
+          initialDisciplina={bracketDisciplines[0]}
+          allowedDisciplines={bracketDisciplines}
         />
       ) : (
         <section className="space-y-4">
@@ -353,7 +408,7 @@ export const RefereeConsole: React.FC<RefereeConsoleProps> = ({
             )}
           </div>
 
-          {visibleMatches.length === 0 ? (
+          {visibleMatches.length === 0 && scopedOlimpiadiGare.length === 0 ? (
             <div className="bg-white border border-zinc-200 rounded-2xl p-8 text-center space-y-3">
               <p className="font-display font-bold text-base text-[#09090B]">
                 Nessuna partita trovata in questo filtro
@@ -370,30 +425,38 @@ export const RefereeConsole: React.FC<RefereeConsoleProps> = ({
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {visibleMatches.map((match) => {
-                const isLive = match.stato === 'live';
-                return (
-                  <article
-                    key={match.id}
-                    className={`rounded-2xl border p-4 sm:p-5 space-y-4 ${
-                      isLive
-                        ? 'surface-active-orange border-[#FF5500]'
-                        : 'bg-white border-zinc-200'
-                    }`}
-                  >
-                    {/* Clean Typographic Meta Row */}
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-xs font-display font-extrabold text-[#09090B]">
-                          {match.disciplina}
-                          <span className="text-zinc-400 mx-1.5" aria-hidden="true">·</span>
-                          <span className="text-zinc-600 font-semibold">{match.fase}</span>
-                        </p>
-                        <p className="text-xs font-mono text-zinc-500 mt-0.5 tabular-nums">
-                          Giorno {match.giorno} · {match.oraInizio} · {match.campo}
-                        </p>
-                      </div>
+            <div className="space-y-5">
+              {visibleMatches.length > 0 && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {visibleMatches.map((match) => {
+                    const isLive = match.stato === 'live';
+                    const isLinkedBracket = isBracketLinkedMatch(match);
+                    return (
+                      <article
+                        key={match.id}
+                        className={`rounded-2xl border p-4 sm:p-5 space-y-4 ${
+                          isLive
+                            ? 'surface-active-orange border-[#FF5500]'
+                            : 'bg-white border-zinc-200'
+                        }`}
+                      >
+                        {/* Clean Typographic Meta Row */}
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-xs font-display font-extrabold text-[#09090B]">
+                              {match.disciplina}
+                              <span className="text-zinc-400 mx-1.5" aria-hidden="true">·</span>
+                              <span className="text-zinc-600 font-semibold">{match.fase}</span>
+                            </p>
+                            <p className="text-xs font-mono text-zinc-500 mt-0.5 tabular-nums">
+                              Giorno {match.giorno} · {match.oraInizio} · {match.campo}
+                            </p>
+                            {match.tabelloneTitolo && (
+                              <p className="text-[11px] font-display font-bold text-[#FF5500] truncate mt-0.5">
+                                {match.tabelloneTitolo}
+                              </p>
+                            )}
+                          </div>
 
                       <button
                         type="button"
@@ -536,7 +599,11 @@ export const RefereeConsole: React.FC<RefereeConsoleProps> = ({
                           : 'Tocca il tabellone per ingrandire'}
                       </span>
 
-                      {confirmDeleteId === match.id ? (
+                      {isLinkedBracket ? (
+                        <span className="min-h-[40px] px-2 inline-flex items-center text-[11px] font-display font-semibold text-zinc-500">
+                          Dal Tabellone · Eliminazione Staff
+                        </span>
+                      ) : confirmDeleteId === match.id ? (
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
@@ -570,6 +637,20 @@ export const RefereeConsole: React.FC<RefereeConsoleProps> = ({
                   </article>
                 );
               })}
+            </div>
+              )}
+
+              {showOlimpiadiSection && onSaveGaraOlimpiadi && onDeleteGaraOlimpiadi && (
+                <OlimpiadiIndividualPanel
+                  gare={scopedOlimpiadiGare}
+                  userEmail={user.email}
+                  canEditStructure={false}
+                  canScore
+                  defaultDay={defaultDay}
+                  onSaveGara={onSaveGaraOlimpiadi}
+                  onDeleteGara={onDeleteGaraOlimpiadi}
+                />
+              )}
             </div>
           )}
         </section>

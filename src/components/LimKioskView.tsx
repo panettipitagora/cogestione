@@ -24,6 +24,7 @@ import {
 import type {
   AttivitaClasse,
   ConvocazioneTorneo,
+  GaraOlimpiadi,
   GiornoEvento,
   ImpostazioniEvento,
   PartitaTorneo,
@@ -59,6 +60,7 @@ interface LimKioskViewProps {
   partite: PartitaTorneo[];
   squadre?: SquadraTorneo[];
   tabelloni?: TabelloneTorneo[];
+  olimpiadiGare?: GaraOlimpiadi[];
   onSelectLimClass: (classe: string) => void;
   onSelectLimLab?: () => void;
 }
@@ -72,6 +74,7 @@ export const LimKioskView: React.FC<LimKioskViewProps> = ({
   partite,
   squadre = [],
   tabelloni = [],
+  olimpiadiGare = [],
   onSelectLimClass,
   onSelectLimLab,
 }) => {
@@ -93,8 +96,10 @@ export const LimKioskView: React.FC<LimKioskViewProps> = ({
   const driveUrl = sanitizeExternalUrl(impostazioni.cineforumDriveUrl);
   const activeClass = isLabMode ? selectedLabClass : limClass;
   const liveSchoolMatchesCount = useMemo(
-    () => partite.filter((m) => m.stato === 'live').length,
-    [partite]
+    () =>
+      partite.filter((m) => m.stato === 'live').length +
+      olimpiadiGare.filter((g) => g.stato === 'live').length,
+    [partite, olimpiadiGare]
   );
 
   const setupClasses = useMemo(
@@ -535,7 +540,11 @@ export const LimKioskView: React.FC<LimKioskViewProps> = ({
                 </p>
               </div>
             </div>
-            <LiveScoreboard partite={partite} defaultDay={selectedDay} />
+            <LiveScoreboard
+              partite={partite}
+              olimpiadiGare={olimpiadiGare}
+              defaultDay={selectedDay}
+            />
           </div>
         ) : limTab === 'tabellone' ? (
           <TournamentBracketView

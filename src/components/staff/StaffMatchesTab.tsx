@@ -1,25 +1,42 @@
 import React, { useMemo, useState } from 'react';
-import { Minus, Pencil, Plus, Trash2, Trophy } from 'lucide-react';
-import { DISCIPLINE, FASI_TORNEO, GIORNI_EVENTO } from '../../data/schoolData';
-import type { Disciplina, GiornoEvento, MatchStatus, PartitaTorneo } from '../../types';
+import { Award, Minus, Pencil, Plus, Trash2, Trophy } from 'lucide-react';
+import { BRACKET_DISCIPLINES, FASI_TORNEO, GIORNI_EVENTO } from '../../data/schoolData';
+import type {
+  Disciplina,
+  GaraOlimpiadi,
+  GiornoEvento,
+  MatchStatus,
+  PartitaTorneo,
+} from '../../types';
 import { adjustMatchScore, groupClassesByYear, validateNonMixedMatchInput } from '../../utils/tournamentUtils';
+import { OlimpiadiIndividualPanel } from '../OlimpiadiIndividualPanel';
 
 interface StaffMatchesTabProps {
   staffEmail: string;
   partite: PartitaTorneo[];
+  olimpiadiGare?: GaraOlimpiadi[];
   onSavePartita: (
     item: Omit<PartitaTorneo, 'createdAt' | 'updatedAt'>,
     isNew: boolean
   ) => Promise<void>;
   onDeletePartita: (id: string) => Promise<void>;
+  onSaveGaraOlimpiadi?: (
+    gara: Omit<GaraOlimpiadi, 'createdAt' | 'updatedAt'>,
+    isNew: boolean
+  ) => Promise<void>;
+  onDeleteGaraOlimpiadi?: (id: string) => Promise<void>;
 }
 
 export const StaffMatchesTab: React.FC<StaffMatchesTabProps> = ({
   staffEmail,
   partite,
+  olimpiadiGare = [],
   onSavePartita,
   onDeletePartita,
+  onSaveGaraOlimpiadi,
+  onDeleteGaraOlimpiadi,
 }) => {
+  const [subMode, setSubMode] = useState<'partite' | 'olimpiadi'>('partite');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [disciplina, setDisciplina] = useState<Disciplina>('Calcio');
   const [giorno, setGiorno] = useState<GiornoEvento>(1);
@@ -74,18 +91,7 @@ export const StaffMatchesTab: React.FC<StaffMatchesTabProps> = ({
     const updated = adjustMatchScore(match, team, delta);
     await onSavePartita(
       {
-        id: updated.id,
-        disciplina: updated.disciplina,
-        giorno: updated.giorno,
-        fase: updated.fase,
-        oraInizio: updated.oraInizio,
-        campo: updated.campo,
-        squadraA: updated.squadraA,
-        classeA: updated.classeA,
-        squadraB: updated.squadraB,
-        classeB: updated.classeB,
-        punteggioA: updated.punteggioA,
-        punteggioB: updated.punteggioB,
+        ...updated,
         stato: updated.stato === 'in_programma' ? 'live' : updated.stato,
         note: updated.note ?? '',
         visibile: true,
@@ -98,18 +104,7 @@ export const StaffMatchesTab: React.FC<StaffMatchesTabProps> = ({
   const handleQuickStatus = async (match: PartitaTorneo, nextStatus: MatchStatus) => {
     await onSavePartita(
       {
-        id: match.id,
-        disciplina: match.disciplina,
-        giorno: match.giorno,
-        fase: match.fase,
-        oraInizio: match.oraInizio,
-        campo: match.campo,
-        squadraA: match.squadraA,
-        classeA: match.classeA,
-        squadraB: match.squadraB,
-        classeB: match.classeB,
-        punteggioA: match.punteggioA,
-        punteggioB: match.punteggioB,
+        ...match,
         stato: nextStatus,
         note: match.note ?? '',
         visibile: true,
@@ -138,8 +133,12 @@ export const StaffMatchesTab: React.FC<StaffMatchesTabProps> = ({
     }
     setError(null);
     const id = editingId ?? `part_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const existing = editingId ? partite.find((p) => p.id === editingId) : undefined;
     await onSavePartita(
       {
+        ...(existing?.tabelloneId ? { tabelloneId: existing.tabelloneId } : {}),
+        ...(existing?.tabelloneNodeId ? { tabelloneNodeId: existing.tabelloneNodeId } : {}),
+        ...(existing?.tabelloneTitolo ? { tabelloneTitolo: existing.tabelloneTitolo } : {}),
         id,
         disciplina,
         giorno,
@@ -163,7 +162,47 @@ export const StaffMatchesTab: React.FC<StaffMatchesTabProps> = ({
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    <div className="space-y-5">
+      {onSaveGaraOlimpiadi && onDeleteGaraOlimpiadi && (
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSubMode('partite')}
+            className={`min-h-[42px] px-4 py-2 rounded-xl text-xs font-display font-bold inline-flex items-center gap-2 transition-colors cursor-pointer ${
+              subMode === 'partite'
+                ? 'bg-[#09090B] text-white'
+                : 'bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50'
+            }`}
+          >
+            <Trophy className="w-4 h-4 text-[#FF5500]" />
+            <span>Partite &amp; Tabelloni ({partite.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubMode('olimpiadi')}
+            className={`min-h-[42px] px-4 py-2 rounded-xl text-xs font-display font-bold inline-flex items-center gap-2 transition-colors cursor-pointer ${
+              subMode === 'olimpiadi'
+                ? 'bg-[#09090B] text-white'
+                : 'bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50'
+            }`}
+          >
+            <Award className="w-4 h-4 text-[#FF5500]" />
+            <span>Olimpiadi A Persona ({olimpiadiGare.length})</span>
+          </button>
+        </div>
+      )}
+
+      {subMode === 'olimpiadi' && onSaveGaraOlimpiadi && onDeleteGaraOlimpiadi ? (
+        <OlimpiadiIndividualPanel
+          gare={olimpiadiGare}
+          userEmail={staffEmail}
+          canEditStructure
+          canScore
+          onSaveGara={onSaveGaraOlimpiadi}
+          onDeleteGara={onDeleteGaraOlimpiadi}
+        />
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       <section className="lg:col-span-5 bg-white border border-zinc-200 rounded-xl p-5 space-y-4">
         <div className="flex items-center justify-between pb-3 border-b border-zinc-100">
           <h2 className="font-display text-base font-extrabold text-[#09090B] flex items-center gap-2">
@@ -193,7 +232,7 @@ export const StaffMatchesTab: React.FC<StaffMatchesTabProps> = ({
                 onChange={(e) => setDisciplina(e.target.value as Disciplina)}
                 className="w-full px-3 py-2 rounded-lg border border-zinc-300 text-sm font-semibold"
               >
-                {DISCIPLINE.map((d) => (
+                {BRACKET_DISCIPLINES.map((d) => (
                   <option key={d} value={d}>
                     {d}
                   </option>
@@ -399,6 +438,14 @@ export const StaffMatchesTab: React.FC<StaffMatchesTabProps> = ({
                     <span className="font-display font-bold text-[#FF5500]">{p.disciplina}</span>
                     <span className="text-zinc-400">·</span>
                     <span className="text-zinc-600">{p.fase}</span>
+                    {p.tabelloneTitolo && (
+                      <>
+                        <span className="text-zinc-400">·</span>
+                        <span className="px-1.5 py-0.5 rounded bg-[#FFF7F2] border border-[#FF5500]/30 text-[#FF5500] font-display font-bold text-[11px]">
+                          Dal Tabellone · {p.tabelloneTitolo}
+                        </span>
+                      </>
+                    )}
                     <span className="text-zinc-400">·</span>
                     <span className="font-mono text-zinc-500">G{p.giorno} {p.oraInizio}</span>
                     <span className="text-zinc-400">·</span>
@@ -499,6 +546,8 @@ export const StaffMatchesTab: React.FC<StaffMatchesTabProps> = ({
           ))}
         </div>
       </section>
+        </div>
+      )}
     </div>
   );
 };

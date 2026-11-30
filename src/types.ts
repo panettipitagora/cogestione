@@ -95,6 +95,35 @@ export interface PartitaTorneo {
   punteggioB: number;
   stato: MatchStatus;
   note?: string;
+  tabelloneId?: string;
+  tabelloneNodeId?: string;
+  tabelloneTitolo?: string;
+  visibile: boolean;
+  updatedBy: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface AtletaOlimpiadi {
+  id: string;
+  nome: string;
+  classe: string;
+  punteggio: number;
+  misura?: string;
+}
+
+export interface GaraOlimpiadi {
+  id: string;
+  titolo: string;
+  giorno: GiornoEvento;
+  oraInizio: string;
+  campo: string;
+  stato: MatchStatus;
+  atleti: AtletaOlimpiadi[];
+  vincitoreId?: string;
+  vincitoreNome: string;
+  vincitoreClasse: string;
+  note?: string;
   visibile: boolean;
   updatedBy: string;
   createdAt?: string;

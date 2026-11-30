@@ -14,7 +14,7 @@ import {
   Trophy,
   X,
 } from 'lucide-react';
-import { CLASSI_ISTITUTO, DISCIPLINE, GIORNI_EVENTO } from '../data/schoolData';
+import { BRACKET_DISCIPLINES, CLASSI_ISTITUTO, GIORNI_EVENTO } from '../data/schoolData';
 import type {
   BracketMatchNode,
   BracketSlot,
@@ -76,10 +76,14 @@ export const TournamentBracketView: React.FC<TournamentBracketViewProps> = ({
   onSelectBracketId,
   highlightClasse,
 }) => {
-  const availableDisciplines =
-    allowedDisciplines && allowedDisciplines.length > 0
-      ? allowedDisciplines
-      : DISCIPLINE;
+  const availableDisciplines = useMemo<Disciplina[]>(() => {
+    const filtered = (
+      allowedDisciplines && allowedDisciplines.length > 0
+        ? allowedDisciplines
+        : BRACKET_DISCIPLINES
+    ).filter((d) => d !== 'Olimpiadi');
+    return filtered;
+  }, [allowedDisciplines]);
 
   const [selectedDisciplina, setSelectedDisciplina] = useState<Disciplina>(() => {
     if (initialDisciplina && availableDisciplines.includes(initialDisciplina)) {
@@ -344,6 +348,20 @@ export const TournamentBracketView: React.FC<TournamentBracketViewProps> = ({
 
   const matchesInRound0 = activeBracket ? Math.max(1, activeBracket.bracketSize / 2) : 4;
   const pyramidMinHeight = Math.max(240, matchesInRound0 * 144);
+
+  if (availableDisciplines.length === 0) {
+    return (
+      <section className="bg-white border border-zinc-200 rounded-xl p-8 text-center space-y-2">
+        <Award className="w-8 h-8 text-[#FF5500] mx-auto" />
+        <p className="font-display font-extrabold text-base text-[#09090B]">
+          Nessun tabellone a squadre previsto per Olimpiadi
+        </p>
+        <p className="text-xs sm:text-sm text-zinc-500 max-w-md mx-auto">
+          Le Olimpiadi si disputano con gare individuali (&ldquo;a persona&rdquo;) e vincitore singolo: consulta la scheda Partite o Risultati Live.
+        </p>
+      </section>
+    );
+  }
 
   return (
     <section className="space-y-4" aria-label="Tabellone a Eliminazione Diretta">

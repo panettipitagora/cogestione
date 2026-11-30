@@ -312,6 +312,21 @@
           "minLength": 0,
           "maxLength": 300
         },
+        "tabelloneId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "tabelloneNodeId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "tabelloneTitolo": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100
+        },
         "visibile": {
           "type": "boolean"
         },
@@ -495,7 +510,7 @@
       "properties": {
         "disciplina": {
           "type": "string",
-          "enum": ["Calcio", "Pallavolo", "Ping Pong", "Scacchi", "Olimpiadi"]
+          "enum": ["Calcio", "Pallavolo", "Ping Pong", "Scacchi"]
         },
         "titolo": {
           "type": "string",
@@ -537,6 +552,76 @@
         }
       },
       "required": ["disciplina", "totalTeams", "bracketSize", "nodes", "visibile", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "GaraOlimpiadi": {
+      "title": "GaraOlimpiadi",
+      "description": "Gara individuale delle Olimpiadi (senza tabellone) con classifica atleti e vittoria assegnata alla singola persona.",
+      "type": "object",
+      "properties": {
+        "titolo": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "giorno": {
+          "type": "number"
+        },
+        "oraInizio": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 5,
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$"
+        },
+        "campo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "stato": {
+          "type": "string",
+          "enum": ["in_programma", "live", "conclusa"]
+        },
+        "atleti": {
+          "type": "array"
+        },
+        "vincitoreId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "vincitoreNome": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "vincitoreClasse": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20
+        },
+        "note": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "visibile": {
+          "type": "boolean"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["titolo", "giorno", "oraInizio", "campo", "stato", "atleti", "vincitoreNome", "vincitoreClasse", "visibile", "updatedBy", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -562,7 +647,7 @@
     },
     "/partite_tornei/{matchId}": {
       "schema": { "$ref": "#/entities/PartitaTorneo" },
-      "description": "Partite dei tornei e punteggi in tempo reale."
+      "description": "Partite dei tornei e punteggi in tempo reale (incluse partite collegate ai tabelloni)."
     },
     "/squadre_tornei/{teamId}": {
       "schema": { "$ref": "#/entities/SquadraTorneo" },
@@ -570,7 +655,11 @@
     },
     "/tabelloni_tornei/{bracketId}": {
       "schema": { "$ref": "#/entities/TabelloneTorneo" },
-      "description": "Tabelloni ad eliminazione diretta a blocchi sincronizzati in tempo reale."
+      "description": "Tabelloni ad eliminazione diretta a blocchi sincronizzati in tempo reale (esclusa Olimpiadi)."
+    },
+    "/olimpiadi_gare/{garaId}": {
+      "schema": { "$ref": "#/entities/GaraOlimpiadi" },
+      "description": "Gare individuali Olimpiadi senza tabellone con vincitore a persona."
     },
     "/impostazioni/{settingId}": {
       "schema": { "$ref": "#/entities/ImpostazioniEvento" },

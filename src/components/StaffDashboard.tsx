@@ -12,6 +12,7 @@ import type {
   AttivitaClasse,
   ConvocazioneTorneo,
   DocenteRecord,
+  GaraOlimpiadi,
   ImpostazioniEvento,
   PartitaTorneo,
   PreRole,
@@ -42,6 +43,7 @@ interface StaffDashboardProps {
   partite: PartitaTorneo[];
   squadre: SquadraTorneo[];
   tabelloni: TabelloneTorneo[];
+  olimpiadiGare: GaraOlimpiadi[];
   users: UserProfile[];
   preRoles: PreRole[];
   docenti: DocenteRecord[];
@@ -59,6 +61,8 @@ interface StaffDashboardProps {
   onDeleteTabellone: (id: string) => Promise<void>;
   onSavePartita: (item: Omit<PartitaTorneo, 'createdAt' | 'updatedAt'>, isNew: boolean) => Promise<void>;
   onDeletePartita: (id: string) => Promise<void>;
+  onSaveGaraOlimpiadi: (gara: Omit<GaraOlimpiadi, 'createdAt' | 'updatedAt'>, isNew: boolean) => Promise<void>;
+  onDeleteGaraOlimpiadi: (id: string) => Promise<void>;
   onUpdateUser: (uid: string, updates: Partial<Pick<UserProfile, 'sede' | 'classe' | 'role' | 'isStaff' | 'arbitroTornei' | 'displayName'>>) => Promise<void>;
   onDeleteUser: (uid: string) => Promise<void>;
   onUpsertPreRole: (preRole: PreRole) => Promise<void>;
@@ -148,11 +152,14 @@ export const StaffDashboard: React.FC<StaffDashboardProps> = (props) => {
           staffEmail={props.user.email}
           squadre={props.squadre}
           tabelloni={props.tabelloni}
+          olimpiadiGare={props.olimpiadiGare}
           onSaveSquadra={props.onSaveSquadra}
           onDeleteSquadra={props.onDeleteSquadra}
           onSyncTeamCallups={props.onSyncTeamCallups}
           onSaveTabellone={props.onSaveTabellone}
           onDeleteTabellone={props.onDeleteTabellone}
+          onSaveGaraOlimpiadi={props.onSaveGaraOlimpiadi}
+          onDeleteGaraOlimpiadi={props.onDeleteGaraOlimpiadi}
         />
       )}
 
@@ -160,8 +167,11 @@ export const StaffDashboard: React.FC<StaffDashboardProps> = (props) => {
         <StaffMatchesTab
           staffEmail={props.user.email}
           partite={props.partite}
+          olimpiadiGare={props.olimpiadiGare}
           onSavePartita={props.onSavePartita}
           onDeletePartita={props.onDeletePartita}
+          onSaveGaraOlimpiadi={props.onSaveGaraOlimpiadi}
+          onDeleteGaraOlimpiadi={props.onDeleteGaraOlimpiadi}
         />
       )}
 

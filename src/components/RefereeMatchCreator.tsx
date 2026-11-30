@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  Award,
   Calendar,
   Check,
   Clock,
@@ -11,13 +12,19 @@ import {
 } from 'lucide-react';
 import { FASI_TORNEO, GIORNI_EVENTO } from '../data/schoolData';
 import type {
+  AtletaOlimpiadi,
   ConvocazioneTorneo,
   Disciplina,
+  GaraOlimpiadi,
   GiornoEvento,
   MatchStatus,
   PartitaTorneo,
   SquadraTorneo,
 } from '../types';
+import {
+  validateAtletaOlimpiadiInput,
+  validateGaraOlimpiadiInput,
+} from '../utils/olimpiadiUtils';
 import {
   extractSuggestedTeams,
   getFieldPresetsForDiscipline,
@@ -35,6 +42,10 @@ interface RefereeMatchCreatorProps {
   onCreateMatch: (
     partita: Omit<PartitaTorneo, 'createdAt' | 'updatedAt'>,
     openScoreboardImmediately: boolean
+  ) => Promise<void>;
+  onCreateGaraOlimpiadi?: (
+    gara: Omit<GaraOlimpiadi, 'createdAt' | 'updatedAt'>,
+    openLive: boolean
   ) => Promise<void>;
   onCancel: () => void;
 }
@@ -230,6 +241,7 @@ export const RefereeMatchCreator: React.FC<RefereeMatchCreatorProps> = ({
   squadre = [],
   userEmail,
   onCreateMatch,
+  onCreateGaraOlimpiadi,
   onCancel,
 }) => {
   const [selectedDisciplina, setSelectedDisciplina] = useState<Disciplina>(
@@ -245,9 +257,18 @@ export const RefereeMatchCreator: React.FC<RefereeMatchCreatorProps> = ({
   const [classeA, setClasseA] = useState('');
   const [squadraB, setSquadraB] = useState('');
   const [classeB, setClasseB] = useState('');
+  // Individual Olimpiadi race fields
+  const [olimpTitolo, setOlimpTitolo] = useState('');
+  const [firstAtletaNome, setFirstAtletaNome] = useState('');
+  const [firstAtletaClasse, setFirstAtletaClasse] = useState('4 ITIA_A');
+  const [firstAtletaMisura, setFirstAtletaMisura] = useState('');
+
   const [note, setNote] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [submittingMode, setSubmittingMode] = useState<MatchStatus | null>(null);
+
+  const isOlimpiadi = selectedDisciplina === 'Olimpiadi';
+  const yearGroups = useMemo(() => groupClassesByYear(), []);
 
   const fieldPresets = useMemo(
     () => getFieldPresetsForDiscipline(selectedDisciplina, partite),
@@ -268,6 +289,66 @@ export const RefereeMatchCreator: React.FC<RefereeMatchCreatorProps> = ({
   };
 
   const submitWithStatus = async (initialStatus: 'in_programma' | 'live') => {
+    if (isOlimpiadi) {
+      if (!onCreateGaraOlimpiadi) {
+        setFormError('Creazione gare Olimpiadi non disponibile in questa sessione.');
+        return;
+      }
+      const check = validateGaraOlimpiadiInput({
+        titolo: olimpTitolo,
+        giorno,
+        oraInizio,
+        campo,
+      });
+      if (!check.valid) {
+        setFormError(check.error);
+        return;
+      }
+
+      const atleti: AtletaOlimpiadi[] = [];
+      if (firstAtletaNome.trim()) {
+        const athCheck = validateAtletaOlimpiadiInput(firstAtletaNome, firstAtletaClasse);
+        if (!athCheck.valid) {
+          setFormError(athCheck.error);
+          return;
+        }
+        atleti.push({
+          id: `atl_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+          nome: firstAtletaNome.trim(),
+          classe: firstAtletaClasse,
+          punteggio: 0,
+          misura: firstAtletaMisura.trim(),
+        });
+      }
+
+      setFormError(null);
+      setSubmittingMode(initialStatus);
+      try {
+        const id = `olimp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        await onCreateGaraOlimpiadi(
+          {
+            id,
+            titolo: olimpTitolo.trim(),
+            giorno,
+            oraInizio,
+            campo: campo.trim(),
+            stato: initialStatus,
+            atleti,
+            vincitoreId: '',
+            vincitoreNome: '',
+            vincitoreClasse: '',
+            note: note.trim(),
+            visibile: true,
+            updatedBy: userEmail,
+          },
+          initialStatus === 'live'
+        );
+      } finally {
+        setSubmittingMode(null);
+      }
+      return;
+    }
+
     const validation = validateNonMixedMatchInput({
       disciplina: selectedDisciplina,
       giorno,
@@ -393,31 +474,33 @@ export const RefereeMatchCreator: React.FC<RefereeMatchCreatorProps> = ({
         </div>
       </div>
 
-      {/* Step 2: Fase Torneo */}
-      <div className="space-y-2">
-        <span className="block text-xs font-display font-bold uppercase tracking-wider text-zinc-600">
-          3. Fase Torneo
-        </span>
-        <div className="flex flex-wrap gap-2">
-          {FASI_TORNEO.map((f) => {
-            const active = fase === f;
-            return (
-              <button
-                key={f}
-                type="button"
-                onClick={() => setFase(f)}
-                className={`min-h-[42px] px-3.5 py-2 rounded-xl text-xs font-display font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                  active
-                    ? 'bg-[#09090B] text-white'
-                    : 'bg-[#F8FAFC] border border-zinc-200 text-zinc-700 hover:border-[#FF5500]'
-                }`}
-              >
-                {f}
-              </button>
-            );
-          })}
+      {/* Step 2: Fase Torneo (hidden for Olimpiadi individual races) */}
+      {!isOlimpiadi && (
+        <div className="space-y-2">
+          <span className="block text-xs font-display font-bold uppercase tracking-wider text-zinc-600">
+            3. Fase Torneo
+          </span>
+          <div className="flex flex-wrap gap-2">
+            {FASI_TORNEO.map((f) => {
+              const active = fase === f;
+              return (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => setFase(f)}
+                  className={`min-h-[42px] px-3.5 py-2 rounded-xl text-xs font-display font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    active
+                      ? 'bg-[#09090B] text-white'
+                      : 'bg-[#F8FAFC] border border-zinc-200 text-zinc-700 hover:border-[#FF5500]'
+                  }`}
+                >
+                  {f}
+                </button>
+              );
+            })}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Step 3: Orario & Campo/Tavolo */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -497,44 +580,113 @@ export const RefereeMatchCreator: React.FC<RefereeMatchCreatorProps> = ({
         </div>
       </div>
 
-      {/* Step 4: Squadra A vs Squadra B (Side-by-side on iPad/Desktop) */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <TeamTouchSelector
-          sideLabel="Squadra A"
-          teamName={squadraA}
-          teamClass={classeA}
-          suggestedTeams={suggestedTeams}
-          onChangeTeamName={setSquadraA}
-          onSelectClass={(cls) => {
-            setClasseA(cls);
-            if (!squadraA.trim()) {
-              setSquadraA(`Team ${cls}`);
-            }
-          }}
-          onSelectSuggestedTeam={(nome, cls) => {
-            setSquadraA(nome);
-            setClasseA(cls);
-          }}
-        />
+      {/* Step 4: Squadra A vs Squadra B OR Individual Olimpiadi Race Setup */}
+      {isOlimpiadi ? (
+        <div className="bg-[#F8FAFC] border border-zinc-200 rounded-2xl p-4 sm:p-5 space-y-4">
+          <div className="flex items-center gap-2">
+            <Award className="w-4 h-4 text-[#FF5500] shrink-0" />
+            <div>
+              <h3 className="font-display font-extrabold text-sm sm:text-base text-[#09090B]">
+                Nuova Gara Olimpiadi Individuale (A Persona)
+              </h3>
+              <p className="text-xs text-zinc-500">
+                Nessun tabellone a squadre: potrai aggiungere tutti i partecipanti e proclamare il vincitore singolo.
+              </p>
+            </div>
+          </div>
 
-        <TeamTouchSelector
-          sideLabel="Squadra B"
-          teamName={squadraB}
-          teamClass={classeB}
-          suggestedTeams={suggestedTeams}
-          onChangeTeamName={setSquadraB}
-          onSelectClass={(cls) => {
-            setClasseB(cls);
-            if (!squadraB.trim()) {
-              setSquadraB(`Team ${cls}`);
-            }
-          }}
-          onSelectSuggestedTeam={(nome, cls) => {
-            setSquadraB(nome);
-            setClasseB(cls);
-          }}
-        />
-      </div>
+          <div>
+            <label
+              htmlFor="ref-olimp-titolo"
+              className="block text-xs font-semibold text-zinc-700 mb-1"
+            >
+              Nome Gara / Specialità *
+            </label>
+            <input
+              id="ref-olimp-titolo"
+              type="text"
+              value={olimpTitolo}
+              onChange={(e) => setOlimpTitolo(e.target.value)}
+              placeholder="Es. Corsa 100m, Salto in Lungo, Lancio del Peso"
+              required
+              className="w-full min-h-[46px] px-3.5 py-2 rounded-xl border border-zinc-300 bg-white text-base sm:text-sm text-[#09090B] focus:outline-none focus:border-[#FF5500]"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+            <input
+              type="text"
+              value={firstAtletaNome}
+              onChange={(e) => setFirstAtletaNome(e.target.value)}
+              placeholder="Primo partecipante (opzionale)"
+              aria-label="Nome primo partecipante"
+              className="min-h-[44px] px-3 py-2 rounded-xl border border-zinc-300 bg-white text-sm"
+            />
+            <select
+              value={firstAtletaClasse}
+              onChange={(e) => setFirstAtletaClasse(e.target.value)}
+              aria-label="Classe primo partecipante"
+              className="min-h-[44px] px-2.5 py-2 rounded-xl border border-zinc-300 bg-white text-sm font-semibold"
+            >
+              {yearGroups.map((g) => (
+                <optgroup key={g.year} label={g.label}>
+                  {g.classes.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+            <input
+              type="text"
+              value={firstAtletaMisura}
+              onChange={(e) => setFirstAtletaMisura(e.target.value)}
+              placeholder="Misura/Tempo iniziale"
+              aria-label="Misura primo partecipante"
+              className="min-h-[44px] px-3 py-2 rounded-xl border border-zinc-300 bg-white text-sm"
+            />
+          </div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <TeamTouchSelector
+            sideLabel="Squadra A"
+            teamName={squadraA}
+            teamClass={classeA}
+            suggestedTeams={suggestedTeams}
+            onChangeTeamName={setSquadraA}
+            onSelectClass={(cls) => {
+              setClasseA(cls);
+              if (!squadraA.trim()) {
+                setSquadraA(`Team ${cls}`);
+              }
+            }}
+            onSelectSuggestedTeam={(nome, cls) => {
+              setSquadraA(nome);
+              setClasseA(cls);
+            }}
+          />
+
+          <TeamTouchSelector
+            sideLabel="Squadra B"
+            teamName={squadraB}
+            teamClass={classeB}
+            suggestedTeams={suggestedTeams}
+            onChangeTeamName={setSquadraB}
+            onSelectClass={(cls) => {
+              setClasseB(cls);
+              if (!squadraB.trim()) {
+                setSquadraB(`Team ${cls}`);
+              }
+            }}
+            onSelectSuggestedTeam={(nome, cls) => {
+              setSquadraB(nome);
+              setClasseB(cls);
+            }}
+          />
+        </div>
+      )}
 
       {/* Optional Note */}
       <div>
