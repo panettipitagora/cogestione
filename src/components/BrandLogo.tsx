@@ -29,6 +29,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
 
 interface ListaLogoSlotProps {
   logoUrl?: string;
+  compact?: boolean;
 }
 
 /**
@@ -38,6 +39,7 @@ interface ListaLogoSlotProps {
  */
 export const ListaLogoSlot: React.FC<ListaLogoSlotProps> = ({
   logoUrl = `${import.meta.env.BASE_URL}logo-lista1.png`,
+  compact = false,
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
 
@@ -46,12 +48,18 @@ export const ListaLogoSlot: React.FC<ListaLogoSlotProps> = ({
   }
 
   return (
-    <div className="inline-flex items-center justify-center bg-white/10 border border-white/15 rounded-2xl p-3 w-fit">
+    <div
+      className={`inline-flex items-center justify-center bg-white/10 border border-white/15 w-fit shrink-0 ${
+        compact ? 'rounded-xl p-2' : 'rounded-2xl p-3'
+      }`}
+    >
       <img
         src={logoUrl}
         alt="Logo Lista 1 EN-CORE"
         onError={() => setImgFailed(true)}
-        className="h-14 sm:h-16 w-auto object-contain"
+        className={`w-auto object-contain ${
+          compact ? 'h-10 sm:h-11 xl:h-12' : 'h-14 sm:h-16'
+        }`}
       />
     </div>
   );

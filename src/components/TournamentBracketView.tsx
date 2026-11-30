@@ -52,6 +52,7 @@ interface TournamentBracketViewProps {
   controlledBracketId?: string | null;
   onSelectBracketId?: (bracketId: string) => void;
   highlightClasse?: string | null;
+  limMode?: boolean;
 }
 
 function slotDisplayName(slot: BracketSlot): string {
@@ -61,7 +62,7 @@ function slotDisplayName(slot: BracketSlot): string {
 
 const PRESET_ORDER = new Map(PALLAVOLO_BRACKET_PRESETS.map((p, idx) => [p.id, idx]));
 
-export const TournamentBracketView: React.FC<TournamentBracketViewProps> = ({
+export const TournamentBracketView: React.FC<TournamentBracketViewProps> = React.memo(({
   tabelloni,
   squadre,
   canEditForDiscipline,
@@ -75,6 +76,7 @@ export const TournamentBracketView: React.FC<TournamentBracketViewProps> = ({
   controlledBracketId,
   onSelectBracketId,
   highlightClasse,
+  limMode = false,
 }) => {
   const availableDisciplines = useMemo<Disciplina[]>(() => {
     const filtered = (
@@ -347,7 +349,9 @@ export const TournamentBracketView: React.FC<TournamentBracketViewProps> = ({
   };
 
   const matchesInRound0 = activeBracket ? Math.max(1, activeBracket.bracketSize / 2) : 4;
-  const pyramidMinHeight = Math.max(240, matchesInRound0 * 144);
+  const pyramidMinHeight = limMode
+    ? Math.max(220, matchesInRound0 * 116)
+    : Math.max(240, matchesInRound0 * 144);
 
   if (availableDisciplines.length === 0) {
     return (
@@ -364,12 +368,23 @@ export const TournamentBracketView: React.FC<TournamentBracketViewProps> = ({
   }
 
   return (
-    <section className="space-y-4" aria-label="Tabellone a Eliminazione Diretta">
+    <section
+      className={limMode ? 'flex-1 min-h-0 flex flex-col gap-3' : 'space-y-4'}
+      aria-label="Tabellone a Eliminazione Diretta"
+    >
       {/* Discipline Selector Toolbar */}
-      <div className="bg-white border border-zinc-200 rounded-xl p-4 sm:p-5 space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div
+        className={`bg-white border border-zinc-200 rounded-xl shrink-0 ${
+          limMode ? 'p-3.5 xl:px-5 xl:py-3 space-y-2.5' : 'p-4 sm:p-5 space-y-3'
+        }`}
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
           <div>
-            <h2 className="font-display text-base sm:text-lg font-extrabold text-[#09090B] flex items-center gap-2">
+            <h2
+              className={`font-display font-extrabold text-[#09090B] flex items-center gap-2 ${
+                limMode ? 'text-lg xl:text-xl' : 'text-base sm:text-lg'
+              }`}
+            >
               <GitBranch className="w-4 h-4 text-[#FF5500] shrink-0" />
               <span>Tabellone Eliminazione Diretta</span>
             </h2>
@@ -557,19 +572,39 @@ export const TournamentBracketView: React.FC<TournamentBracketViewProps> = ({
           )}
         </div>
       ) : (
-        <div className="bg-white border border-zinc-200 rounded-xl p-4 sm:p-5 space-y-3">
+        <div
+          className={`bg-white border border-zinc-200 rounded-xl ${
+            limMode
+              ? 'flex-1 min-h-0 flex flex-col p-4 xl:p-5 gap-2.5'
+              : 'p-4 sm:p-5 space-y-3'
+          }`}
+        >
           {activeBracket && (
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-zinc-100">
-              <p className="font-display text-sm font-extrabold text-[#09090B]">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-zinc-100 shrink-0">
+              <p
+                className={`font-display font-extrabold text-[#09090B] ${
+                  limMode ? 'text-base xl:text-lg' : 'text-sm'
+                }`}
+              >
                 {selectedDisciplina} · {getBracketDisplayTitle(activeBracket)}
               </p>
-              <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
+              <span
+                className={`font-mono text-zinc-500 tabular-nums ${
+                  limMode ? 'text-xs xl:text-sm' : 'text-[11px]'
+                }`}
+              >
                 {activeBracket.nodes.length} blocchi attivi
               </span>
             </div>
           )}
 
-          <div className="overflow-x-auto pb-2 -mx-1 px-1">
+          <div
+            className={
+              limMode
+                ? 'flex-1 min-h-0 overflow-auto pb-1 -mx-1 px-1'
+                : 'overflow-x-auto pb-2 -mx-1 px-1'
+            }
+          >
             <div
               className="inline-flex items-stretch min-w-max"
               style={{ minHeight: `${pyramidMinHeight}px` }}
@@ -582,7 +617,9 @@ export const TournamentBracketView: React.FC<TournamentBracketViewProps> = ({
                 return (
                   <div
                     key={roundTitle + roundIndex}
-                    className="flex flex-col w-[264px] sm:w-[280px] shrink-0"
+                    className={`flex flex-col shrink-0 ${
+                      limMode ? 'w-[270px] xl:w-[300px]' : 'w-[264px] sm:w-[280px]'
+                    }`}
                   >
                     {/* Round Column Title */}
                     <div className="pb-3 pr-6 pl-2">
@@ -699,17 +736,27 @@ export const TournamentBracketView: React.FC<TournamentBracketViewProps> = ({
                                   }`}
                                 >
                                   <div className="min-w-0 flex-1">
-                                    <p className="font-display text-xs leading-tight truncate">
+                                    <p
+                                      className={`font-display leading-tight truncate ${
+                                        limMode ? 'text-sm xl:text-[15px]' : 'text-xs'
+                                      }`}
+                                    >
                                       {slotDisplayName(node.slotA)}
                                     </p>
                                     {node.slotA.classe && (
-                                      <p className="font-mono text-[10px] text-[#FF5500] truncate">
+                                      <p
+                                        className={`font-mono text-[#FF5500] truncate ${
+                                          limMode ? 'text-[11px] xl:text-xs' : 'text-[10px]'
+                                        }`}
+                                      >
                                         {node.slotA.classe}
                                       </p>
                                     )}
                                   </div>
                                   <span
-                                    className={`font-mono text-xs font-extrabold tabular-nums px-1.5 py-0.5 rounded ${
+                                    className={`font-mono font-extrabold tabular-nums px-2 py-0.5 rounded ${
+                                      limMode ? 'text-sm xl:text-base' : 'text-xs'
+                                    } ${
                                       node.winnerSlot === 'A'
                                         ? 'bg-[#FF5500] text-white'
                                         : 'bg-white border border-zinc-200 text-[#09090B]'
@@ -732,17 +779,27 @@ export const TournamentBracketView: React.FC<TournamentBracketViewProps> = ({
                                   }`}
                                 >
                                   <div className="min-w-0 flex-1">
-                                    <p className="font-display text-xs leading-tight truncate">
+                                    <p
+                                      className={`font-display leading-tight truncate ${
+                                        limMode ? 'text-sm xl:text-[15px]' : 'text-xs'
+                                      }`}
+                                    >
                                       {slotDisplayName(node.slotB)}
                                     </p>
                                     {node.slotB.classe && (
-                                      <p className="font-mono text-[10px] text-[#FF5500] truncate">
+                                      <p
+                                        className={`font-mono text-[#FF5500] truncate ${
+                                          limMode ? 'text-[11px] xl:text-xs' : 'text-[10px]'
+                                        }`}
+                                      >
                                         {node.slotB.classe}
                                       </p>
                                     )}
                                   </div>
                                   <span
-                                    className={`font-mono text-xs font-extrabold tabular-nums px-1.5 py-0.5 rounded ${
+                                    className={`font-mono font-extrabold tabular-nums px-2 py-0.5 rounded ${
+                                      limMode ? 'text-sm xl:text-base' : 'text-xs'
+                                    } ${
                                       node.winnerSlot === 'B'
                                         ? 'bg-[#FF5500] text-white'
                                         : 'bg-white border border-zinc-200 text-[#09090B]'
@@ -1290,4 +1347,4 @@ export const TournamentBracketView: React.FC<TournamentBracketViewProps> = ({
       )}
     </section>
   );
-};
+});

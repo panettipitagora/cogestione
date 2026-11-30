@@ -15,13 +15,15 @@ interface LiveScoreboardProps {
   olimpiadiGare?: GaraOlimpiadi[];
   sedeFilter?: '' | SedeIstituto;
   defaultDay?: GiornoEvento;
+  limMode?: boolean;
 }
 
-export const LiveScoreboard: React.FC<LiveScoreboardProps> = ({
+export const LiveScoreboard: React.FC<LiveScoreboardProps> = React.memo(({
   partite,
   olimpiadiGare = [],
   sedeFilter = '',
   defaultDay,
+  limMode = false,
 }) => {
   const [disciplinaFilter, setDisciplinaFilter] = useState<'Tutte' | Disciplina>('Tutte');
   const [giornoFilter, setGiornoFilter] = useState<'Tutti' | GiornoEvento>(
@@ -128,15 +130,24 @@ export const LiveScoreboard: React.FC<LiveScoreboardProps> = ({
   const totalVisibleItems = filteredPartite.length + filteredGareOlimpiadi.length;
 
   return (
-    <section className="space-y-6" aria-label="Risultati Real-Time Tornei">
+    <section
+      className={limMode ? 'flex-1 min-h-0 flex flex-col gap-3' : 'space-y-6'}
+      aria-label="Risultati Real-Time Tornei"
+    >
       {/* Filter & Search Toolbar */}
-      <div className="bg-white border border-zinc-200 rounded-xl p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div
+        className={`bg-white border border-zinc-200 rounded-xl shrink-0 ${
+          limMode ? 'p-3.5 xl:px-5 xl:py-3.5 space-y-2.5' : 'p-4 sm:p-5 space-y-4'
+        }`}
+      >
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
           <div className="flex items-center gap-2 flex-wrap">
             <button
               type="button"
               onClick={() => setDisciplinaFilter('Tutte')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-display font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`rounded-lg font-display font-bold whitespace-nowrap shrink-0 cursor-pointer ${
+                limMode ? 'px-3.5 py-2 text-xs xl:text-sm' : 'px-3 py-1.5 text-xs transition-colors'
+              } ${
                 disciplinaFilter === 'Tutte'
                   ? 'bg-[#09090B] text-white'
                   : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'
@@ -149,7 +160,9 @@ export const LiveScoreboard: React.FC<LiveScoreboardProps> = ({
                 key={d}
                 type="button"
                 onClick={() => setDisciplinaFilter(d)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-display font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`rounded-lg font-display font-bold whitespace-nowrap shrink-0 cursor-pointer ${
+                  limMode ? 'px-3.5 py-2 text-xs xl:text-sm' : 'px-3 py-1.5 text-xs transition-colors'
+                } ${
                   disciplinaFilter === d
                     ? 'bg-[#FF5500] text-white'
                     : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'
@@ -165,7 +178,9 @@ export const LiveScoreboard: React.FC<LiveScoreboardProps> = ({
               <button
                 type="button"
                 onClick={() => setGiornoFilter('Tutti')}
-                className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                className={`rounded-md font-semibold cursor-pointer ${
+                  limMode ? 'px-3 py-1.5 text-xs xl:text-sm' : 'px-2.5 py-1 text-xs transition-colors'
+                } ${
                   giornoFilter === 'Tutti'
                     ? 'bg-white text-[#09090B] shadow-xs'
                     : 'text-zinc-600 hover:text-[#09090B]'
@@ -178,7 +193,9 @@ export const LiveScoreboard: React.FC<LiveScoreboardProps> = ({
                   key={g.value}
                   type="button"
                   onClick={() => setGiornoFilter(g.value)}
-                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`rounded-md font-semibold cursor-pointer ${
+                    limMode ? 'px-3 py-1.5 text-xs xl:text-sm' : 'px-2.5 py-1 text-xs transition-colors'
+                  } ${
                     giornoFilter === g.value
                       ? 'bg-white text-[#09090B] shadow-xs'
                       : 'text-zinc-600 hover:text-[#09090B]'
@@ -200,13 +217,19 @@ export const LiveScoreboard: React.FC<LiveScoreboardProps> = ({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Cerca classe o squadra..."
-                className="w-full pl-9 pr-3 py-2 rounded-lg border border-zinc-200 bg-white text-xs sm:text-sm text-[#09090B] placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#FF5500]"
+                className={`w-full pl-9 pr-3 py-2 rounded-lg border border-zinc-200 bg-white text-[#09090B] placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#FF5500] ${
+                  limMode ? 'text-sm xl:text-base' : 'text-xs sm:text-sm'
+                }`}
               />
             </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500 pt-2 border-t border-zinc-100">
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 text-zinc-500 pt-2 border-t border-zinc-100 ${
+            limMode ? 'text-xs xl:text-sm' : 'text-xs'
+          }`}
+        >
           <div className="flex items-center gap-2">
             <span>
               {totalVisibleItems}{' '}
@@ -218,7 +241,7 @@ export const LiveScoreboard: React.FC<LiveScoreboardProps> = ({
               </span>
             )}
           </div>
-          <span className="font-mono tabular-nums">
+          <span className="font-mono tabular-nums font-semibold">
             {liveCount > 0 ? `${liveCount} in diretta ora` : 'Nessun match live in questo momento'}
           </span>
         </div>
@@ -228,17 +251,29 @@ export const LiveScoreboard: React.FC<LiveScoreboardProps> = ({
       {totalVisibleItems === 0 ? (
         <div className="bg-white border border-zinc-200 rounded-xl p-10 text-center space-y-2">
           <Trophy className="w-8 h-8 text-zinc-300 mx-auto" />
-          <p className="font-display font-bold text-[#09090B]">
+          <p className={`font-display font-bold text-[#09090B] ${limMode ? 'text-lg xl:text-xl' : ''}`}>
             Nessuna partita o gara trovata con questi filtri
           </p>
-          <p className="text-sm text-zinc-500">
+          <p className={`text-zinc-500 ${limMode ? 'text-sm xl:text-base' : 'text-sm'}`}>
             Prova a cambiare disciplina, giorno oppure azzera la ricerca.
           </p>
         </div>
       ) : (
-        <div className="space-y-6">
+        <div
+          className={
+            limMode
+              ? 'flex-1 min-h-0 xl:overflow-y-auto pr-1 space-y-5'
+              : 'space-y-6'
+          }
+        >
           {filteredPartite.length > 0 && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div
+          className={
+            limMode
+              ? 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4'
+              : 'grid grid-cols-1 md:grid-cols-2 gap-4'
+          }
+        >
           {filteredPartite.map((partita) => {
             const isLive = partita.stato === 'live';
             const isFinished = partita.stato === 'conclusa';
@@ -246,7 +281,9 @@ export const LiveScoreboard: React.FC<LiveScoreboardProps> = ({
             return (
               <article
                 key={partita.id}
-                className={`rounded-xl border p-5 transition-colors ${
+                className={`rounded-xl border ${
+                  limMode ? 'p-4 xl:p-5' : 'p-5 transition-colors'
+                } ${
                   isLive
                     ? 'surface-active-orange border-[#FF5500]/50'
                     : 'bg-white border-zinc-200'
@@ -287,34 +324,62 @@ export const LiveScoreboard: React.FC<LiveScoreboardProps> = ({
                 </div>
 
                 {/* Scoreboard Duel */}
-                <div className="py-5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
+                <div
+                  className={`grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 ${
+                    limMode ? 'py-4 xl:py-5' : 'py-5'
+                  }`}
+                >
                   <div className="min-w-0 space-y-0.5">
-                    <p className="font-display font-extrabold text-sm sm:text-base text-[#09090B] leading-tight break-words">
+                    <p
+                      className={`font-display font-extrabold text-[#09090B] leading-tight break-words ${
+                        limMode ? 'text-base xl:text-lg' : 'text-sm sm:text-base'
+                      }`}
+                    >
                       {partita.squadraA}
                     </p>
-                    <p className="text-xs font-mono font-semibold text-[#FF5500]">
+                    <p
+                      className={`font-mono font-semibold text-[#FF5500] ${
+                        limMode ? 'text-xs xl:text-sm' : 'text-xs'
+                      }`}
+                    >
                       {partita.classeA}
                     </p>
                   </div>
 
                   <div className="flex items-center justify-center shrink-0">
-                    <div className="bg-[#09090B] text-white rounded-lg px-3 py-2 font-mono text-lg sm:text-xl font-bold tabular-nums tracking-tight whitespace-nowrap">
+                    <div
+                      className={`bg-[#09090B] text-white rounded-lg font-mono font-bold tabular-nums tracking-tight whitespace-nowrap ${
+                        limMode ? 'px-3.5 py-2 text-xl xl:text-2xl' : 'px-3 py-2 text-lg sm:text-xl'
+                      }`}
+                    >
                       {partita.punteggioA} <span className="text-zinc-500">-</span> {partita.punteggioB}
                     </div>
                   </div>
 
                   <div className="min-w-0 text-right space-y-0.5">
-                    <p className="font-display font-extrabold text-sm sm:text-base text-[#09090B] leading-tight break-words">
+                    <p
+                      className={`font-display font-extrabold text-[#09090B] leading-tight break-words ${
+                        limMode ? 'text-base xl:text-lg' : 'text-sm sm:text-base'
+                      }`}
+                    >
                       {partita.squadraB}
                     </p>
-                    <p className="text-xs font-mono font-semibold text-[#FF5500]">
+                    <p
+                      className={`font-mono font-semibold text-[#FF5500] ${
+                        limMode ? 'text-xs xl:text-sm' : 'text-xs'
+                      }`}
+                    >
                       {partita.classeB}
                     </p>
                   </div>
                 </div>
 
                 {/* Bottom Schedule & Field */}
-                <div className="pt-3 border-t border-zinc-100 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
+                <div
+                  className={`pt-3 border-t border-zinc-100 flex flex-wrap items-center justify-between gap-2 text-zinc-500 ${
+                    limMode ? 'text-xs xl:text-sm' : 'text-xs'
+                  }`}
+                >
                   <div className="flex items-center gap-3">
                     <span className="inline-flex items-center gap-1 font-mono tabular-nums">
                       <Calendar className="w-3.5 h-3.5 text-zinc-400" />
@@ -343,7 +408,11 @@ export const LiveScoreboard: React.FC<LiveScoreboardProps> = ({
               <div className="flex items-center justify-between gap-2 px-1">
                 <div className="flex items-center gap-2">
                   <Award className="w-4 h-4 text-[#FF5500] shrink-0" />
-                  <h3 className="font-display font-extrabold text-sm sm:text-base text-[#09090B]">
+                  <h3
+                    className={`font-display font-extrabold text-[#09090B] ${
+                      limMode ? 'text-base xl:text-lg' : 'text-sm sm:text-base'
+                    }`}
+                  >
                     Olimpiadi — Gare &amp; Vincitori Individuali (A Persona)
                   </h3>
                 </div>
@@ -353,7 +422,13 @@ export const LiveScoreboard: React.FC<LiveScoreboardProps> = ({
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div
+                className={
+                  limMode
+                    ? 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4'
+                    : 'grid grid-cols-1 md:grid-cols-2 gap-4'
+                }
+              >
                 {filteredGareOlimpiadi.map((gara) => {
                   const isLive = gara.stato === 'live';
                   const isFinished = gara.stato === 'conclusa';
@@ -477,4 +552,4 @@ export const LiveScoreboard: React.FC<LiveScoreboardProps> = ({
       )}
     </section>
   );
-};
+});

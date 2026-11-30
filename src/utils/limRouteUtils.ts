@@ -1,4 +1,5 @@
-import { CLASSI_ISTITUTO } from '../data/schoolData';
+import { CLASSI_ISTITUTO, getSedeForClasse } from '../data/schoolData';
+import type { SedeIstituto } from '../types';
 
 export const LIM_LAB_SLUG = 'laboratorio';
 
@@ -6,6 +7,13 @@ export interface LimRouteMatch {
   isLimMode: boolean;
   isLabMode: boolean;
   limClass: string | null;
+}
+
+export interface LimClassCatalogItem {
+  classe: string;
+  sede: SedeIstituto;
+  slug: string;
+  searchKey: string;
 }
 
 export function normalizeBasePath(baseUrl: string = '/'): string {
@@ -44,6 +52,30 @@ export function resolveLimClassFromSlug(rawSegment: string | null | undefined): 
     }
   }
   return null;
+}
+
+export const LIM_CLASS_CATALOG: readonly LimClassCatalogItem[] = CLASSI_ISTITUTO.map((classe) => ({
+  classe,
+  sede: getSedeForClasse(classe),
+  slug: formatLimClassSlug(classe),
+  searchKey: classe.toLowerCase().replace(/[\s_-]+/g, ''),
+}));
+
+export function filterLimClassCatalog(
+  query: string,
+  sedeFilter: 'Tutte' | SedeIstituto = 'Tutte',
+  catalog: readonly LimClassCatalogItem[] = LIM_CLASS_CATALOG
+): LimClassCatalogItem[] {
+  const normalizedQuery = query.trim().toLowerCase().replace(/[\s_-]+/g, '');
+  return catalog.filter((item) => {
+    if (sedeFilter !== 'Tutte' && item.sede !== sedeFilter) {
+      return false;
+    }
+    if (normalizedQuery && !item.searchKey.includes(normalizedQuery)) {
+      return false;
+    }
+    return true;
+  });
 }
 
 export function parseLimRoute(

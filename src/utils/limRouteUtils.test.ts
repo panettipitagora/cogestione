@@ -5,7 +5,9 @@ import {
   buildLimClassPath,
   buildLimLabPath,
   buildLimSetupPath,
+  filterLimClassCatalog,
   formatLimClassSlug,
+  LIM_CLASS_CATALOG,
   parseLimRoute,
   resolveLimClassFromSlug,
 } from './limRouteUtils';
@@ -96,4 +98,17 @@ test('all 47 official classes round-trip through formatLimClassSlug and resolveL
   assert.equal(buildLimSetupPath('/cogestione/'), '/cogestione/staff');
   assert.equal(buildLimClassPath('1G', '/cogestione/'), '/cogestione/staff/1G');
   assert.equal(buildLimClassPath('4 ITIA_A', '/cogestione/'), '/cogestione/staff/4-ITIA_A');
+});
+
+test('LIM_CLASS_CATALOG and filterLimClassCatalog group 35 Panetti + 12 Pitagora classes with normalized search', () => {
+  assert.equal(LIM_CLASS_CATALOG.length, 47);
+  assert.equal(filterLimClassCatalog('', 'Panetti').length, 35);
+  assert.equal(filterLimClassCatalog('', 'Pitagora').length, 12);
+
+  const itia4 = filterLimClassCatalog('4itia', 'Tutte').map((i) => i.classe);
+  assert.deepEqual(itia4, ['4 ITIA_A', '4 ITIA_B', '4 ITIA_C']);
+
+  const itcaPitagora = filterLimClassCatalog('3 itca', 'Pitagora').map((i) => i.classe);
+  assert.deepEqual(itcaPitagora, ['3 ITCA_A', '3 ITCA_B', '3 ITCA_C']);
+  assert.equal(filterLimClassCatalog('3 itca', 'Panetti').length, 0);
 });

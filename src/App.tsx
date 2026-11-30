@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import {
   DEMO_PRESET_MAP,
@@ -97,31 +97,55 @@ import {
   type LimRouteMatch,
 } from './utils/limRouteUtils';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { EventStatusScreen } from './components/EventStatusScreen';
-import { Footer } from './components/Footer';
 import { LimKioskView } from './components/LimKioskView';
-import { LoginView } from './components/LoginView';
-import { Navbar } from './components/Navbar';
-import { RefereeConsole } from './components/RefereeConsole';
-import { RegulationsModal } from './components/RegulationsModal';
-import { StaffDashboard } from './components/StaffDashboard';
-import { StudentDashboard } from './components/StudentDashboard';
-import { StudentOnboarding } from './components/StudentOnboarding';
-import { TeacherDashboard } from './components/TeacherDashboard';
 import { UrgentBanner } from './components/UrgentBanner';
+
+const EventStatusScreen = lazy(() =>
+  import('./components/EventStatusScreen').then((m) => ({ default: m.EventStatusScreen }))
+);
+const Footer = lazy(() =>
+  import('./components/Footer').then((m) => ({ default: m.Footer }))
+);
+const LoginView = lazy(() =>
+  import('./components/LoginView').then((m) => ({ default: m.LoginView }))
+);
+const Navbar = lazy(() =>
+  import('./components/Navbar').then((m) => ({ default: m.Navbar }))
+);
+const RefereeConsole = lazy(() =>
+  import('./components/RefereeConsole').then((m) => ({ default: m.RefereeConsole }))
+);
+const RegulationsModal = lazy(() =>
+  import('./components/RegulationsModal').then((m) => ({ default: m.RegulationsModal }))
+);
+const StaffDashboard = lazy(() =>
+  import('./components/StaffDashboard').then((m) => ({ default: m.StaffDashboard }))
+);
+const StudentDashboard = lazy(() =>
+  import('./components/StudentDashboard').then((m) => ({ default: m.StudentDashboard }))
+);
+const StudentOnboarding = lazy(() =>
+  import('./components/StudentOnboarding').then((m) => ({ default: m.StudentOnboarding }))
+);
+const TeacherDashboard = lazy(() =>
+  import('./components/TeacherDashboard').then((m) => ({ default: m.TeacherDashboard }))
+);
 
 const INVALID_DOMAIN_MSG =
   'Accesso negato: utilizza esclusivamente il tuo account istituzionale @panettipitagora.edu.it';
 
+const AppLoadingFallback = () => (
+  <div className="min-h-[100dvh] bg-[#F8FAFC] flex items-center justify-center p-6">
+    <div className="text-center space-y-3">
+      <div className="w-8 h-8 rounded-full border-2 border-[#FF5500] border-t-transparent animate-spin mx-auto" />
+      <p className="font-display text-sm font-bold text-[#09090B]">
+        Caricamento portale Lista 1 EN-CORE...
+      </p>
+    </div>
+  </div>
+);
+
 function AppShell() {
-  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
-  const [isDemoMode, setIsDemoMode] = useState(false);
-  const [authLoading, setAuthLoading] = useState(true);
-  const [loginPending, setLoginPending] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [activeView, setActiveView] = useState<ActiveView>('dashboard');
-  const [regulationsOpen, setRegulationsOpen] = useState(false);
-  const [hasUrlStateOverride, setHasUrlStateOverride] = useState(false);
   const [limRoute, setLimRoute] = useState<LimRouteMatch>(() =>
     parseLimRoute(
       window.location.pathname,
@@ -129,6 +153,17 @@ function AppShell() {
       import.meta.env.BASE_URL
     )
   );
+  const [hasUrlStateOverride] = useState<boolean>(() => {
+    const p = new URLSearchParams(window.location.search);
+    return p.has('state') || p.has('demoMode');
+  });
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const [isDemoMode, setIsDemoMode] = useState(false);
+  const [authLoading, setAuthLoading] = useState(() => !limRoute.isLimMode);
+  const [loginPending, setLoginPending] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [activeView, setActiveView] = useState<ActiveView>('dashboard');
+  const [regulationsOpen, setRegulationsOpen] = useState(false);
 
   // Event data state (synced from Firestore when logged in with Firebase, or local demo state)
   const [attivita, setAttivita] = useState<AttivitaClasse[]>(INITIAL_ATTIVITA_CLASSI);
@@ -137,8 +172,26 @@ function AppShell() {
   const [squadre, setSquadre] = useState<SquadraTorneo[]>(INITIAL_SQUADRE);
   const [tabelloni, setTabelloni] = useState<TabelloneTorneo[]>(INITIAL_TABELLONI);
   const [olimpiadiGare, setOlimpiadiGare] = useState<GaraOlimpiadi[]>(INITIAL_OLIMPIADI_GARE);
-  const [impostazioni, setImpostazioni] = useState<ImpostazioniEvento>(INITIAL_IMPOSTAZIONI);
-  const [docenti, setDocenti] = useState<DocenteRecord[]>(() => buildDefaultDocentiRecords());
+  const [impostazioni, setImpostazioni] = useState<ImpostazioniEvento>(() => {
+    const p = new URLSearchParams(window.location.search);
+    const stateParam = p.get('state');
+    const demoModeParam = p.get('demoMode');
+    if (stateParam === null && demoModeParam === null) return INITIAL_IMPOSTAZIONI;
+    return {
+      ...INITIAL_IMPOSTAZIONI,
+      giornoEvento:
+        stateParam !== null ? resolveStatoEvento(stateParam) : INITIAL_IMPOSTAZIONI.giornoEvento,
+      demoAbilitate:
+        demoModeParam === '1'
+          ? 1
+          : demoModeParam === '0'
+          ? 0
+          : INITIAL_IMPOSTAZIONI.demoAbilitate,
+    };
+  });
+  const [docenti, setDocenti] = useState<DocenteRecord[]>(() =>
+    limRoute.isLimMode ? [] : buildDefaultDocentiRecords()
+  );
 
   // Refs prevent stale closures during rapid sequential mobile taps (+1 / status toggles)
   const partiteRef = useRef<PartitaTorneo[]>(partite);
@@ -275,28 +328,11 @@ function AppShell() {
     };
   }, [limRoute.isLimMode, limRoute.isLabMode, limRoute.limClass]);
 
-  // Support deterministic ?autostart=1, ?demo=<preset>, ?state=0..4, ?demoMode=1 for direct preview/verification
+  // Support deterministic ?autostart=1 and ?demo=<preset> for direct preview/verification
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const demoParam = params.get('demo') as DemoPresetId | null;
     const autostart = params.get('autostart');
-    const stateParam = params.get('state');
-    const demoModeParam = params.get('demoMode');
-
-    if (stateParam !== null || demoModeParam !== null) {
-      setHasUrlStateOverride(true);
-      setImpostazioni((prev) => ({
-        ...prev,
-        giornoEvento:
-          stateParam !== null ? resolveStatoEvento(stateParam) : prev.giornoEvento,
-        demoAbilitate:
-          demoModeParam === '1'
-            ? 1
-            : demoModeParam === '0'
-            ? 0
-            : prev.demoAbilitate,
-      }));
-    }
 
     if (demoParam && demoParam in DEMO_PRESET_MAP) {
       setIsDemoMode(true);
@@ -313,6 +349,12 @@ function AppShell() {
       return;
     }
   }, []);
+
+  useEffect(() => {
+    if (!limRoute.isLimMode && docenti.length === 0) {
+      setDocenti(buildDefaultDocentiRecords());
+    }
+  }, [limRoute.isLimMode, docenti.length]);
 
   // Public real-time listener for impostazioni/evento (and full visible schedule on unauthenticated /staff LIM mode)
   useEffect(() => {
@@ -957,19 +999,6 @@ function AppShell() {
     );
   };
 
-  if (authLoading) {
-    return (
-      <div className="min-h-[100dvh] bg-[#F8FAFC] flex items-center justify-center p-6">
-        <div className="text-center space-y-3">
-          <div className="w-8 h-8 rounded-full border-2 border-[#FF5500] border-t-transparent animate-spin mx-auto" />
-          <p className="font-display text-sm font-bold text-[#09090B]">
-            Caricamento portale Lista 1 EN-CORE...
-          </p>
-        </div>
-      </div>
-    );
-  }
-
   if (limRoute.isLimMode) {
     return (
       <LimKioskView
@@ -988,38 +1017,46 @@ function AppShell() {
     );
   }
 
+  if (authLoading) {
+    return <AppLoadingFallback />;
+  }
+
   const statoEvento: StatoEvento = resolveStatoEvento(impostazioni.giornoEvento);
   const activeEventDay = resolveActiveEventDay(statoEvento);
 
   // States 0 (Stay Tuned) and 4 (Assemblea Today) lock public and non-staff views
   if ((statoEvento === 0 || statoEvento === 4) && (!currentUser || !currentUser.isStaff)) {
     return (
-      <EventStatusScreen
-        mode={statoEvento}
-        impostazioni={impostazioni}
-        currentUser={currentUser}
-        onGoogleLogin={handleGoogleLogin}
-        onDirectGoogleLogin={googleOAuthClientId ? handleDirectGoogleLogin : undefined}
-        onSelectDemo={handleSelectDemo}
-        onLogout={handleLogout}
-        isLoading={loginPending}
-        isFirebaseConfigured={isFirebaseConfigured}
-        authError={authError}
-      />
+      <Suspense fallback={<AppLoadingFallback />}>
+        <EventStatusScreen
+          mode={statoEvento}
+          impostazioni={impostazioni}
+          currentUser={currentUser}
+          onGoogleLogin={handleGoogleLogin}
+          onDirectGoogleLogin={googleOAuthClientId ? handleDirectGoogleLogin : undefined}
+          onSelectDemo={handleSelectDemo}
+          onLogout={handleLogout}
+          isLoading={loginPending}
+          isFirebaseConfigured={isFirebaseConfigured}
+          authError={authError}
+        />
+      </Suspense>
     );
   }
 
   if (!currentUser) {
     return (
-      <LoginView
-        impostazioni={impostazioni}
-        onGoogleLogin={handleGoogleLogin}
-        onDirectGoogleLogin={googleOAuthClientId ? handleDirectGoogleLogin : undefined}
-        onSelectDemo={handleSelectDemo}
-        authError={authError}
-        isLoading={loginPending}
-        isFirebaseConfigured={isFirebaseConfigured}
-      />
+      <Suspense fallback={<AppLoadingFallback />}>
+        <LoginView
+          impostazioni={impostazioni}
+          onGoogleLogin={handleGoogleLogin}
+          onDirectGoogleLogin={googleOAuthClientId ? handleDirectGoogleLogin : undefined}
+          onSelectDemo={handleSelectDemo}
+          authError={authError}
+          isLoading={loginPending}
+          isFirebaseConfigured={isFirebaseConfigured}
+        />
+      </Suspense>
     );
   }
 
@@ -1030,12 +1067,14 @@ function AppShell() {
 
   if (needsOnboarding) {
     return (
-      <StudentOnboarding
-        user={currentUser}
-        onConfirmRegistration={handleConfirmRegistration}
-        onReportTeacher={handleReportTeacher}
-        onLogout={handleLogout}
-      />
+      <Suspense fallback={<AppLoadingFallback />}>
+        <StudentOnboarding
+          user={currentUser}
+          onConfirmRegistration={handleConfirmRegistration}
+          onReportTeacher={handleReportTeacher}
+          onLogout={handleLogout}
+        />
+      </Suspense>
     );
   }
 
@@ -1048,114 +1087,116 @@ function AppShell() {
       : activeView;
 
   return (
-    <div className="min-h-[100dvh] flex flex-col bg-[#F8FAFC]">
-      <Navbar
-        user={currentUser}
-        activeView={resolvedView}
-        onChangeView={setActiveView}
-        onOpenRegulations={() => setRegulationsOpen(true)}
-        onLogout={handleLogout}
-        isDemoMode={isDemoMode}
-      />
+    <Suspense fallback={<AppLoadingFallback />}>
+      <div className="min-h-[100dvh] flex flex-col bg-[#F8FAFC]">
+        <Navbar
+          user={currentUser}
+          activeView={resolvedView}
+          onChangeView={setActiveView}
+          onOpenRegulations={() => setRegulationsOpen(true)}
+          onLogout={handleLogout}
+          isDemoMode={isDemoMode}
+        />
 
-      {(statoEvento === 0 || statoEvento === 4) && currentUser.isStaff && (
-        <div className="bg-[#FF5500] text-white px-4 py-2 text-center text-xs font-display font-bold">
-          Stato pubblico impostato su: {statoEvento === 0 ? '0 · Stay Tuned' : '4 · Assemblea di Istituto Today'} (puoi cambiarlo in Console Staff → Impostazioni).
-        </div>
-      )}
-
-      <UrgentBanner impostazioni={impostazioni} />
-
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-        {resolvedView === 'staff' && currentUser.isStaff ? (
-          <StaffDashboard
-            user={currentUser}
-            attivita={attivita}
-            convocazioni={convocazioni}
-            partite={partite}
-            squadre={squadre}
-            tabelloni={tabelloni}
-            olimpiadiGare={olimpiadiGare}
-            users={usersList}
-            preRoles={preRoles}
-            docenti={docenti}
-            segnalazioni={segnalazioni}
-            impostazioni={impostazioni}
-            isDemoMode={isDemoMode}
-            onSaveAttivita={handleSaveAttivita}
-            onDeleteAttivita={handleDeleteAttivita}
-            onSaveConvocazione={handleSaveConvocazione}
-            onDeleteConvocazione={handleDeleteConvocazione}
-            onSaveSquadra={handleSaveSquadra}
-            onDeleteSquadra={handleDeleteSquadra}
-            onSyncTeamCallups={handleSyncTeamCallups}
-            onSaveTabellone={handleSaveTabellone}
-            onDeleteTabellone={handleDeleteTabellone}
-            onSavePartita={handleSavePartita}
-            onDeletePartita={handleDeletePartita}
-            onSaveGaraOlimpiadi={handleSaveGaraOlimpiadi}
-            onDeleteGaraOlimpiadi={handleDeleteGaraOlimpiadi}
-            onUpdateUser={handleUpdateUser}
-            onDeleteUser={handleDeleteUser}
-            onUpsertPreRole={handleUpsertPreRole}
-            onDeletePreRole={handleDeletePreRole}
-            onSaveDocente={handleSaveDocente}
-            onDeleteDocente={handleDeleteDocente}
-            onResolveSegnalazione={handleResolveSegnalazione}
-            onSaveImpostazioni={handleSaveImpostazioni}
-            onSyncSeedToFirestore={handleSyncSeedToFirestore}
-          />
-        ) : resolvedView === 'arbitro' && currentUser.arbitroTornei.length > 0 ? (
-          <RefereeConsole
-            user={currentUser}
-            partite={partite}
-            convocazioni={convocazioni}
-            squadre={squadre}
-            tabelloni={tabelloni}
-            olimpiadiGare={olimpiadiGare}
-            defaultDay={activeEventDay}
-            onSavePartita={handleSavePartita}
-            onDeletePartita={handleDeletePartita}
-            onSaveTabellone={handleSaveTabellone}
-            onSaveGaraOlimpiadi={handleSaveGaraOlimpiadi}
-            onDeleteGaraOlimpiadi={handleDeleteGaraOlimpiadi}
-          />
-        ) : currentUser.role === 'docente' ? (
-          <TeacherDashboard
-            user={currentUser}
-            attivita={attivita}
-            convocazioni={convocazioni}
-            partite={partite}
-            squadre={squadre}
-            tabelloni={tabelloni}
-            olimpiadiGare={olimpiadiGare}
-            defaultDay={activeEventDay}
-            onChangeSede={handleChangeTeacherSede}
-            onOpenRegulations={() => setRegulationsOpen(true)}
-          />
-        ) : (
-          <StudentDashboard
-            user={currentUser}
-            attivita={attivita}
-            convocazioni={convocazioni}
-            partite={partite}
-            squadre={squadre}
-            tabelloni={tabelloni}
-            olimpiadiGare={olimpiadiGare}
-            defaultDay={activeEventDay}
-            onOpenRegulations={() => setRegulationsOpen(true)}
-          />
+        {(statoEvento === 0 || statoEvento === 4) && currentUser.isStaff && (
+          <div className="bg-[#FF5500] text-white px-4 py-2 text-center text-xs font-display font-bold">
+            Stato pubblico impostato su: {statoEvento === 0 ? '0 · Stay Tuned' : '4 · Assemblea di Istituto Today'} (puoi cambiarlo in Console Staff → Impostazioni).
+          </div>
         )}
-      </main>
 
-      <RegulationsModal
-        open={regulationsOpen}
-        pdfUrl={impostazioni.regolamentoPdfUrl}
-        onClose={() => setRegulationsOpen(false)}
-      />
+        <UrgentBanner impostazioni={impostazioni} />
 
-      <Footer showAdminContact />
-    </div>
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+          {resolvedView === 'staff' && currentUser.isStaff ? (
+            <StaffDashboard
+              user={currentUser}
+              attivita={attivita}
+              convocazioni={convocazioni}
+              partite={partite}
+              squadre={squadre}
+              tabelloni={tabelloni}
+              olimpiadiGare={olimpiadiGare}
+              users={usersList}
+              preRoles={preRoles}
+              docenti={docenti}
+              segnalazioni={segnalazioni}
+              impostazioni={impostazioni}
+              isDemoMode={isDemoMode}
+              onSaveAttivita={handleSaveAttivita}
+              onDeleteAttivita={handleDeleteAttivita}
+              onSaveConvocazione={handleSaveConvocazione}
+              onDeleteConvocazione={handleDeleteConvocazione}
+              onSaveSquadra={handleSaveSquadra}
+              onDeleteSquadra={handleDeleteSquadra}
+              onSyncTeamCallups={handleSyncTeamCallups}
+              onSaveTabellone={handleSaveTabellone}
+              onDeleteTabellone={handleDeleteTabellone}
+              onSavePartita={handleSavePartita}
+              onDeletePartita={handleDeletePartita}
+              onSaveGaraOlimpiadi={handleSaveGaraOlimpiadi}
+              onDeleteGaraOlimpiadi={handleDeleteGaraOlimpiadi}
+              onUpdateUser={handleUpdateUser}
+              onDeleteUser={handleDeleteUser}
+              onUpsertPreRole={handleUpsertPreRole}
+              onDeletePreRole={handleDeletePreRole}
+              onSaveDocente={handleSaveDocente}
+              onDeleteDocente={handleDeleteDocente}
+              onResolveSegnalazione={handleResolveSegnalazione}
+              onSaveImpostazioni={handleSaveImpostazioni}
+              onSyncSeedToFirestore={handleSyncSeedToFirestore}
+            />
+          ) : resolvedView === 'arbitro' && currentUser.arbitroTornei.length > 0 ? (
+            <RefereeConsole
+              user={currentUser}
+              partite={partite}
+              convocazioni={convocazioni}
+              squadre={squadre}
+              tabelloni={tabelloni}
+              olimpiadiGare={olimpiadiGare}
+              defaultDay={activeEventDay}
+              onSavePartita={handleSavePartita}
+              onDeletePartita={handleDeletePartita}
+              onSaveTabellone={handleSaveTabellone}
+              onSaveGaraOlimpiadi={handleSaveGaraOlimpiadi}
+              onDeleteGaraOlimpiadi={handleDeleteGaraOlimpiadi}
+            />
+          ) : currentUser.role === 'docente' ? (
+            <TeacherDashboard
+              user={currentUser}
+              attivita={attivita}
+              convocazioni={convocazioni}
+              partite={partite}
+              squadre={squadre}
+              tabelloni={tabelloni}
+              olimpiadiGare={olimpiadiGare}
+              defaultDay={activeEventDay}
+              onChangeSede={handleChangeTeacherSede}
+              onOpenRegulations={() => setRegulationsOpen(true)}
+            />
+          ) : (
+            <StudentDashboard
+              user={currentUser}
+              attivita={attivita}
+              convocazioni={convocazioni}
+              partite={partite}
+              squadre={squadre}
+              tabelloni={tabelloni}
+              olimpiadiGare={olimpiadiGare}
+              defaultDay={activeEventDay}
+              onOpenRegulations={() => setRegulationsOpen(true)}
+            />
+          )}
+        </main>
+
+        <RegulationsModal
+          open={regulationsOpen}
+          pdfUrl={impostazioni.regolamentoPdfUrl}
+          onClose={() => setRegulationsOpen(false)}
+        />
+
+        <Footer showAdminContact />
+      </div>
+    </Suspense>
   );
 }
 
