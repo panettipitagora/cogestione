@@ -5,7 +5,7 @@ import path from 'path';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { CLASSI_ISTITUTO } from './src/data/schoolData';
-import { formatLimClassSlug } from './src/utils/limRouteUtils';
+import { formatLimClassSlug, LIM_LAB_SLUG } from './src/utils/limRouteUtils';
 
 export default defineConfig(() => {
   const rawBase = process.env.VITE_BASE_PATH || '/';
@@ -194,6 +194,60 @@ export default defineConfig(() => {
 
             fs.writeFileSync(path.join(clsDir, 'index.html'), clsHtml, 'utf8');
           }
+
+          // 4. Dedicated HTTP-200 entry + standalone manifest for Modalità Laboratorio (/staff/laboratorio)
+          const labDir = path.join(staffDir, LIM_LAB_SLUG);
+          fs.mkdirSync(labDir, { recursive: true });
+          const labStartUrl = `${base}staff/${LIM_LAB_SLUG}`;
+          const labManifest = {
+            id: labStartUrl,
+            name: 'LIM Laboratorio · Tre Giorni di Cultura e Sport',
+            short_name: 'LIM Lab',
+            description:
+              'Schermo LIM Modalità Laboratorio — cambio classe libero tra Panetti e Pitagora — Lista 1 EN-CORE',
+            theme_color: '#09090B',
+            background_color: '#09090B',
+            display: 'standalone',
+            start_url: labStartUrl,
+            scope: labStartUrl,
+            icons: [
+              {
+                src: `${base}pwa-192x192.png`,
+                sizes: '192x192',
+                type: 'image/png',
+                purpose: 'any',
+              },
+              {
+                src: `${base}pwa-512x512.png`,
+                sizes: '512x512',
+                type: 'image/png',
+                purpose: 'any',
+              },
+              {
+                src: `${base}pwa-maskable-512x512.png`,
+                sizes: '512x512',
+                type: 'image/png',
+                purpose: 'maskable',
+              },
+            ],
+          };
+          fs.writeFileSync(
+            path.join(labDir, 'manifest.webmanifest'),
+            JSON.stringify(labManifest, null, 2),
+            'utf8'
+          );
+
+          const labHtml = baseIndexHtml
+            .replace(
+              /<title>.*?<\/title>/,
+              '<title>LIM Laboratorio — Tre Giorni di Cultura e Sport</title>'
+            )
+            .replace(/content="Cultura &amp; Sport"/, 'content="LIM Lab"')
+            .replace(
+              /<link rel="manifest" href="[^"]*">/,
+              `<link rel="manifest" href="${base}staff/${LIM_LAB_SLUG}/manifest.webmanifest">`
+            );
+          fs.writeFileSync(path.join(labDir, 'index.html'), labHtml, 'utf8');
         },
       },
     ],

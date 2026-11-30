@@ -25,16 +25,12 @@ export const DISCIPLINE: Disciplina[] = [
 ];
 
 export const GIORNI_EVENTO: { value: GiornoEvento; label: string; shortLabel: string; dateHint: string }[] = [
-  { value: 1, label: 'Giorno 1', shortLabel: 'G1', dateHint: 'Apertura Cultura & Fasi a Gironi' },
+  { value: 1, label: 'Giorno 1', shortLabel: 'G1', dateHint: 'Apertura Cultura & Ottavi di Finale' },
   { value: 2, label: 'Giorno 2', shortLabel: 'G2', dateHint: 'Laboratori & Eliminazione Diretta' },
   { value: 3, label: 'Giorno 3', shortLabel: 'G3', dateHint: 'Assemblea Finale & Finalissime Tornei' },
 ];
 
 export const FASI_TORNEO = [
-  'Girone A',
-  'Girone B',
-  'Girone C',
-  'Girone D',
   'Ottavi di Finale',
   'Quarti di Finale',
   'Semifinale',

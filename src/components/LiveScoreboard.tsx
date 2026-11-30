@@ -224,8 +224,8 @@ export const LiveScoreboard: React.FC<LiveScoreboardProps> = ({
                 </div>
 
                 {/* Scoreboard Duel */}
-                <div className="py-5 grid grid-cols-11 items-center gap-2">
-                  <div className="col-span-4 space-y-0.5">
+                <div className="py-5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
+                  <div className="min-w-0 space-y-0.5">
                     <p className="font-display font-extrabold text-sm sm:text-base text-[#09090B] leading-tight break-words">
                       {partita.squadraA}
                     </p>
@@ -234,13 +234,13 @@ export const LiveScoreboard: React.FC<LiveScoreboardProps> = ({
                     </p>
                   </div>
 
-                  <div className="col-span-3 flex items-center justify-center">
+                  <div className="flex items-center justify-center shrink-0">
                     <div className="bg-[#09090B] text-white rounded-lg px-3 py-2 font-mono text-lg sm:text-xl font-bold tabular-nums tracking-tight whitespace-nowrap">
                       {partita.punteggioA} <span className="text-zinc-500">-</span> {partita.punteggioB}
                     </div>
                   </div>
 
-                  <div className="col-span-4 text-right space-y-0.5">
+                  <div className="min-w-0 text-right space-y-0.5">
                     <p className="font-display font-extrabold text-sm sm:text-base text-[#09090B] leading-tight break-words">
                       {partita.squadraB}
                     </p>

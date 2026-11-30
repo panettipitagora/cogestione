@@ -1,15 +1,21 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeft,
   CalendarDays,
+  ChevronDown,
+  ChevronUp,
   Clock,
   ExternalLink,
   Film,
+  FlaskConical,
   MapPin,
   Monitor,
+  Search,
   Trophy,
   Users,
 } from 'lucide-react';
 import {
+  CLASSI_ISTITUTO,
   GIORNI_EVENTO,
   getClassesForSede,
   getSedeForClasse,
@@ -36,27 +42,37 @@ import {
   sortByStartTime,
 } from '../utils/tournamentUtils';
 import { ListaLogoSlot } from './BrandLogo';
+import { LiveScoreboard } from './LiveScoreboard';
 import { PWAInstallButton } from './PWAInstallButton';
 import { UrgentBanner } from './UrgentBanner';
 
 interface LimKioskViewProps {
   limClass: string | null;
+  isLabMode?: boolean;
   impostazioni: ImpostazioniEvento;
   attivita: AttivitaClasse[];
   convocazioni: ConvocazioneTorneo[];
   partite: PartitaTorneo[];
   onSelectLimClass: (classe: string) => void;
+  onSelectLimLab?: () => void;
 }
 
 export const LimKioskView: React.FC<LimKioskViewProps> = ({
   limClass,
+  isLabMode = false,
   impostazioni,
   attivita,
   convocazioni,
   partite,
   onSelectLimClass,
+  onSelectLimLab,
 }) => {
   const [setupSede, setSetupSede] = useState<SedeIstituto>('Panetti');
+  const [limTab, setLimTab] = useState<'classe' | 'tornei'>('classe');
+  const [selectedLabClass, setSelectedLabClass] = useState<string | null>(null);
+  const [labPickerOpen, setLabPickerOpen] = useState<boolean>(true);
+  const [labSearch, setLabSearch] = useState<string>('');
+  const [labSedeFilter, setLabSedeFilter] = useState<'Tutte' | SedeIstituto>('Tutte');
 
   const statoEvento: StatoEvento = resolveStatoEvento(impostazioni.giornoEvento);
   const activeEventDay: GiornoEvento = resolveActiveEventDay(statoEvento);
@@ -67,43 +83,59 @@ export const LimKioskView: React.FC<LimKioskViewProps> = ({
   }, [activeEventDay]);
 
   const driveUrl = sanitizeExternalUrl(impostazioni.cineforumDriveUrl);
+  const activeClass = isLabMode ? selectedLabClass : limClass;
+  const liveSchoolMatchesCount = useMemo(
+    () => partite.filter((m) => m.stato === 'live').length,
+    [partite]
+  );
 
   const setupClasses = useMemo(
     () => getClassesForSede(setupSede),
     [setupSede]
   );
 
+  const labFilteredClasses = useMemo(() => {
+    const q = labSearch.trim().toLowerCase();
+    return CLASSI_ISTITUTO.filter((cls) => {
+      if (labSedeFilter !== 'Tutte' && getSedeForClasse(cls) !== labSedeFilter) {
+        return false;
+      }
+      if (q && !cls.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [labSearch, labSedeFilter]);
+
   const classActivities = useMemo(() => {
-    if (!limClass) return [];
+    if (!activeClass) return [];
     return sortByStartTime(
       attivita.filter(
-        (item) => item.giorno === selectedDay && item.classi.includes(limClass)
+        (item) => item.giorno === selectedDay && item.classi.includes(activeClass)
       )
     );
-  }, [attivita, selectedDay, limClass]);
+  }, [attivita, selectedDay, activeClass]);
 
   const classCallups = useMemo(() => {
-    if (!limClass) return [];
+    if (!activeClass) return [];
     return sortByStartTime(
       convocazioni.filter(
-        (item) => item.giorno === selectedDay && item.classe === limClass
+        (item) => item.giorno === selectedDay && item.classe === activeClass
       )
     );
-  }, [convocazioni, selectedDay, limClass]);
+  }, [convocazioni, selectedDay, activeClass]);
 
   const classMatches = useMemo(() => {
-    if (!limClass) return [];
+    if (!activeClass) return [];
     return sortByStartTime(
       partite.filter(
         (p) =>
           p.giorno === selectedDay &&
-          (p.classeA === limClass || p.classeB === limClass)
+          (p.classeA === activeClass || p.classeB === activeClass)
       )
     );
-  }, [partite, selectedDay, limClass]);
+  }, [partite, selectedDay, activeClass]);
 
-  // Step 1: Configurator (/cogestione/staff) when no class is selected yet
-  if (!limClass) {
+  // Step 1: Configurator (/cogestione/staff) when neither a fixed class nor Lab Mode is selected yet
+  if (!limClass && !isLabMode) {
     return (
       <div className="min-h-[100dvh] bg-[#F8FAFC] flex flex-col justify-center px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
         <div className="max-w-4xl w-full mx-auto space-y-6">
@@ -121,17 +153,49 @@ export const LimKioskView: React.FC<LimKioskViewProps> = ({
                 Tre Giorni di Cultura e Sport
               </h1>
               <p className="text-sm sm:text-base text-zinc-300 max-w-2xl leading-relaxed">
-                Seleziona la classe di quest&apos;aula per bloccare la schermata LIM senza login. Una volta aperta la pagina della classe (es.{' '}
-                <span className="font-mono text-[#FF7A00]">/staff/1G</span>), aggiungi la pagina alla schermata Home o al Desktop della LIM.
+                Seleziona la classe di quest&apos;aula per bloccare la schermata LIM senza login (es.{' '}
+                <span className="font-mono text-[#FF7A00]">/staff/1G</span>), oppure attiva la{' '}
+                <strong className="text-white">Modalità Laboratorio</strong> se nella stanza ruotano classi diverse.
               </p>
             </div>
           </section>
+
+          {onSelectLimLab && (
+            <section className="bg-white border-2 border-[#FF5500]/35 rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+              <div className="flex items-start gap-3.5">
+                <div className="w-11 h-11 rounded-xl bg-[#FFF7F2] border border-[#FF5500]/25 text-[#FF5500] flex items-center justify-center shrink-0">
+                  <FlaskConical className="w-5 h-5" />
+                </div>
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="font-display text-base sm:text-lg font-extrabold text-[#09090B]">
+                      Modalità Laboratorio (Cambio Classe Libero)
+                    </h2>
+                    <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-zinc-100 text-zinc-600">
+                      /staff/laboratorio
+                    </span>
+                  </div>
+                  <p className="text-xs sm:text-sm text-zinc-600 leading-relaxed">
+                    Per i laboratori dove si alternano gruppi e classi: tutte le classi Panetti e Pitagora insieme, cambiabili in qualsiasi momento senza accesso.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={onSelectLimLab}
+                className="min-h-[48px] px-5 py-3 rounded-xl bg-[#FF5500] hover:bg-[#FF7A00] text-white font-display text-xs sm:text-sm font-extrabold tracking-wide uppercase transition-colors shrink-0 cursor-pointer"
+              >
+                Attiva Modalità Laboratorio
+              </button>
+            </section>
+          )}
 
           <section className="bg-white border border-zinc-200 rounded-2xl p-5 sm:p-7 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-zinc-100">
               <div>
                 <h2 className="font-display text-lg font-extrabold text-[#09090B]">
-                  1. Scegli Sede e Classe Permanente
+                  1. Oppure Scegli Sede e Classe Permanente
                 </h2>
                 <p className="text-xs text-zinc-500">
                   La LIM mostrerà esclusivamente programmi, convocazioni e Cineforum per la classe scelta.
@@ -180,8 +244,8 @@ export const LimKioskView: React.FC<LimKioskViewProps> = ({
                   2. Come salvare la scorciatoia permanente sulla LIM
                 </p>
                 <p>
-                  Dopo aver toccato la classe, usa{' '}
-                  <strong>Menu Browser → Aggiungi alla schermata Home / Crea scorciatoia</strong>: si aprirà sempre direttamente su quella classe senza barre o login.
+                  Dopo aver aperto la classe o la Modalità Laboratorio, usa{' '}
+                  <strong>Menu Browser → Aggiungi alla schermata Home / Crea scorciatoia</strong>: si aprirà sempre direttamente quella schermata senza barre o login.
                 </p>
               </div>
               <PWAInstallButton compact label="Salva sulla Home" />
@@ -192,7 +256,7 @@ export const LimKioskView: React.FC<LimKioskViewProps> = ({
     );
   }
 
-  const classSede = getSedeForClasse(limClass);
+  const activeClassSede = activeClass ? getSedeForClasse(activeClass) : null;
 
   // Respect State 0 (Stay Tuned) on all LIM screens too
   if (statoEvento === 0) {
@@ -223,13 +287,22 @@ export const LimKioskView: React.FC<LimKioskViewProps> = ({
             </div>
 
             <p className="text-sm sm:text-lg font-medium text-zinc-200 max-w-lg mx-auto leading-relaxed">
-              Stiamo preparando programmi, tornei e attività. A breve il programma della classe{' '}
-              <strong className="font-mono text-[#FF7A00]">{limClass}</strong> sarà online.
+              {isLabMode ? (
+                <>
+                  Stiamo preparando programmi, tornei e attività. A breve tutte le classi saranno consultabili su questo{' '}
+                  <strong className="font-mono text-[#FF7A00]">Laboratorio</strong>.
+                </>
+              ) : (
+                <>
+                  Stiamo preparando programmi, tornei e attività. A breve il programma della classe{' '}
+                  <strong className="font-mono text-[#FF7A00]">{activeClass}</strong> sarà online.
+                </>
+              )}
             </p>
           </div>
         </main>
         <div className="text-center text-[11px] font-mono text-zinc-400/80">
-          Classe {limClass} · Lista 1 EN-CORE
+          {isLabMode ? 'Modalità Laboratorio' : `Classe ${activeClass}`} · Lista 1 EN-CORE
         </div>
       </div>
     );
@@ -245,7 +318,9 @@ export const LimKioskView: React.FC<LimKioskViewProps> = ({
           </div>
 
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-white/15 text-[11px] font-display font-bold uppercase tracking-widest text-[#FF7A00]">
-            <span>Lista 1 EN-CORE · Classe {limClass}</span>
+            <span>
+              Lista 1 EN-CORE · {isLabMode ? 'Modalità Laboratorio' : `Classe ${activeClass}`}
+            </span>
           </div>
 
           <div className="space-y-3">
@@ -298,13 +373,13 @@ export const LimKioskView: React.FC<LimKioskViewProps> = ({
     );
   }
 
-  // Active Days (1, 2, 3): Clean, bar-free LIM Class View strictly locked to `limClass`
+  // Active Days (1, 2, 3): Clean, bar-free LIM Class View (locked to `limClass`, OR dynamically switchable in Lab Mode)
   return (
     <div className="min-h-[100dvh] flex flex-col bg-[#F8FAFC]">
       <UrgentBanner impostazioni={impostazioni} />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-6">
-        {/* Clean LIM Hero Card (No navbar above, No switcher, Lista 1 Style) */}
+        {/* Clean LIM Hero Card (No navbar above, No footer, Lista 1 Style) */}
         <section className="hero-encore-gradient rounded-2xl p-6 sm:p-8 text-white space-y-5">
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
             <div className="space-y-3">
@@ -313,12 +388,22 @@ export const LimKioskView: React.FC<LimKioskViewProps> = ({
                 <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-[#FF5500] text-white font-display text-xs font-extrabold tracking-wider uppercase">
                   LISTA 1 EN-CORE
                 </span>
-                <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-white/15 border border-white/20 text-white font-display text-xs font-extrabold tracking-wider uppercase">
-                  Sede {classSede}
-                </span>
-                <span className="inline-flex items-center px-3 py-1 rounded-md bg-white text-[#09090B] font-mono text-xs sm:text-sm font-extrabold tracking-wide">
-                  Classe {limClass}
-                </span>
+                {isLabMode && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/15 border border-white/25 text-white font-display text-xs font-extrabold tracking-wider uppercase">
+                    <FlaskConical className="w-3.5 h-3.5 text-[#FF7A00]" />
+                    Modalità Laboratorio
+                  </span>
+                )}
+                {activeClassSede && (
+                  <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-white/15 border border-white/20 text-white font-display text-xs font-extrabold tracking-wider uppercase">
+                    Sede {activeClassSede}
+                  </span>
+                )}
+                {activeClass && (
+                  <span className="inline-flex items-center px-3 py-1 rounded-md bg-white text-[#09090B] font-mono text-xs sm:text-sm font-extrabold tracking-wide">
+                    Classe {activeClass}
+                  </span>
+                )}
               </div>
 
               <h1 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight text-balance">
@@ -358,6 +443,225 @@ export const LimKioskView: React.FC<LimKioskViewProps> = ({
           </div>
         </section>
 
+        {/* Primary LIM Mode View Switcher: Class Board vs Real-Time School Tournament Results */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div
+            role="tablist"
+            aria-label="Sezioni schermo LIM"
+            className="grid grid-cols-2 sm:inline-flex gap-2 p-1.5 rounded-2xl bg-zinc-200/75"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={limTab === 'classe'}
+              onClick={() => setLimTab('classe')}
+              className={`min-h-[46px] px-4 py-2 rounded-xl font-display font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+                limTab === 'classe'
+                  ? 'bg-[#09090B] text-white'
+                  : 'text-zinc-700 hover:bg-white/70'
+              }`}
+            >
+              <CalendarDays className="w-4 h-4 text-[#FF5500] shrink-0" />
+              <span>{activeClass ? `Classe ${activeClass}` : 'Elenco Classi'}</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={limTab === 'tornei'}
+              onClick={() => setLimTab('tornei')}
+              className={`min-h-[46px] px-4 py-2 rounded-xl font-display font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer tabular-nums ${
+                limTab === 'tornei'
+                  ? 'bg-[#FF5500] text-white'
+                  : 'text-zinc-700 hover:bg-white/70'
+              }`}
+            >
+              <Trophy className="w-4 h-4 shrink-0" />
+              <span>
+                Tornei Scuola{liveSchoolMatchesCount > 0 ? ` · ${liveSchoolMatchesCount} LIVE` : ''}
+              </span>
+            </button>
+          </div>
+
+          {isLabMode && activeClass && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedLabClass(null);
+                setLabPickerOpen(true);
+                setLabSearch('');
+                setLimTab('classe');
+              }}
+              className="min-h-[46px] px-4 py-2 rounded-xl border border-zinc-300 bg-white hover:border-[#FF5500] hover:bg-[#FFF7F2] text-xs sm:text-sm font-display font-extrabold text-[#09090B] inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4 text-[#FF5500]" />
+              <span>Elenco Classi</span>
+            </button>
+          )}
+        </div>
+
+        {limTab === 'tornei' ? (
+          <div className="space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-1">
+              <div>
+                <h2 className="font-display text-xl font-extrabold tracking-tight text-[#09090B]">
+                  Risultati Real-Time Tornei — Tutta la Scuola
+                </h2>
+                <p className="text-xs sm:text-sm text-zinc-500">
+                  Aggiornamenti live da tutti i campi Panetti e Pitagora senza necessità di accesso
+                </p>
+              </div>
+            </div>
+            <LiveScoreboard partite={partite} defaultDay={selectedDay} />
+          </div>
+        ) : (
+        <>
+        {/* On-the-fly Mixed Panetti + Pitagora Class Switcher (ONLY in Modalità Laboratorio) */}
+        {isLabMode && (
+          <section className="bg-white border border-zinc-200 rounded-2xl p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                {activeClass ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedLabClass(null);
+                      setLabPickerOpen(true);
+                      setLabSearch('');
+                    }}
+                    aria-label="Torna all'elenco classi"
+                    className="min-h-[42px] px-3 rounded-xl border border-zinc-200 bg-[#F8FAFC] hover:border-[#FF5500] hover:bg-[#FFF7F2] text-xs font-display font-bold text-[#09090B] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  >
+                    <ArrowLeft className="w-4 h-4 text-[#FF5500]" />
+                    <span>Back</span>
+                  </button>
+                ) : (
+                  <FlaskConical className="w-5 h-5 text-[#FF5500] shrink-0" />
+                )}
+                <div>
+                  <h2 className="font-display text-base font-extrabold text-[#09090B]">
+                    {activeClass
+                      ? `Classe in aula: ${activeClass} (${activeClassSede})`
+                      : 'Seleziona la Classe presente in Laboratorio'}
+                  </h2>
+                  <p className="text-xs text-zinc-500">
+                    Panetti e Pitagora insieme ({CLASSI_ISTITUTO.length} classi) — cambia liberamente in ogni momento
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Cambia classe laboratorio"
+                  value={activeClass ?? ''}
+                  onChange={(e) => {
+                    const nextCls = e.target.value;
+                    if (!nextCls) return;
+                    setSelectedLabClass(nextCls);
+                    setLabPickerOpen(false);
+                  }}
+                  className="min-h-[42px] px-3 py-2 rounded-xl border border-zinc-200 bg-[#F8FAFC] text-sm font-display font-bold text-[#09090B] focus:outline-none focus:border-[#FF5500] cursor-pointer"
+                >
+                  <option value="">Scegli classe...</option>
+                  {CLASSI_ISTITUTO.map((cls) => (
+                    <option key={cls} value={cls}>
+                      {cls} · {getSedeForClasse(cls)}
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  type="button"
+                  aria-expanded={labPickerOpen}
+                  onClick={() => setLabPickerOpen((prev) => !prev)}
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl border border-zinc-200 bg-white hover:border-[#FF5500] text-xs font-display font-bold text-[#09090B] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <span>{labPickerOpen ? 'Nascondi griglia' : 'Tutte le classi'}</span>
+                  {labPickerOpen ? (
+                    <ChevronUp className="w-4 h-4 text-zinc-500" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-[#FF5500]" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {labPickerOpen && (
+              <div className="space-y-3 pt-3 border-t border-zinc-100">
+                <div className="flex flex-col sm:flex-row gap-2.5 sm:items-center sm:justify-between">
+                  <div className="relative flex-1 max-w-sm">
+                    <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={labSearch}
+                      onChange={(e) => setLabSearch(e.target.value)}
+                      placeholder="Cerca classe (es. 1G, 4 ITIA, 2B)..."
+                      aria-label="Cerca classe laboratorio"
+                      className="w-full min-h-[40px] pl-9 pr-3 py-2 rounded-xl border border-zinc-200 bg-[#F8FAFC] text-sm text-[#09090B] placeholder:text-zinc-400 focus:outline-none focus:border-[#FF5500]"
+                    />
+                  </div>
+
+                  <div className="inline-flex p-1 rounded-xl bg-zinc-100 border border-zinc-200 self-start sm:self-auto">
+                    {(['Tutte', 'Panetti', 'Pitagora'] as const).map((filterSede) => (
+                      <button
+                        key={filterSede}
+                        type="button"
+                        onClick={() => setLabSedeFilter(filterSede)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-display font-bold transition-colors cursor-pointer ${
+                          labSedeFilter === filterSede
+                            ? 'bg-[#09090B] text-white'
+                            : 'text-zinc-600 hover:text-[#09090B]'
+                        }`}
+                      >
+                        {filterSede === 'Tutte' ? 'Tutte (Panetti + Pitagora)' : filterSede}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {labFilteredClasses.length === 0 ? (
+                  <p className="text-sm text-zinc-500 py-4 text-center">
+                    Nessuna classe corrisponde a &ldquo;{labSearch}&rdquo;.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-3 sm:grid-cols-6 md:grid-cols-8 gap-2">
+                    {labFilteredClasses.map((cls) => {
+                      const clsSede = getSedeForClasse(cls);
+                      const selected = activeClass === cls;
+                      return (
+                        <button
+                          key={cls}
+                          type="button"
+                          onClick={() => {
+                            setSelectedLabClass(cls);
+                            setLabPickerOpen(false);
+                          }}
+                          className={`min-h-[50px] px-2.5 py-2 rounded-xl border text-center transition-colors cursor-pointer ${
+                            selected
+                              ? 'surface-active-orange border-[#FF5500]'
+                              : 'border-zinc-200 bg-[#F8FAFC] hover:border-[#FF5500] hover:bg-[#FFF7F2]'
+                          }`}
+                        >
+                          <span
+                            className={`block font-display font-extrabold text-xs sm:text-sm ${
+                              selected ? 'text-[#FF5500]' : 'text-[#09090B]'
+                            }`}
+                          >
+                            {cls}
+                          </span>
+                          <span className="block text-[10px] font-medium text-zinc-500">
+                            {clsSede}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        )}
+
         {/* Event Day Selector */}
         <div className="grid grid-cols-3 gap-3">
           {GIORNI_EVENTO.map((g) => {
@@ -388,7 +692,18 @@ export const LimKioskView: React.FC<LimKioskViewProps> = ({
           })}
         </div>
 
-        {/* Two-column Classroom Board strictly locked to `limClass` */}
+        {/* Two-column Classroom Board */}
+        {!activeClass ? (
+          <section className="bg-white border border-zinc-200 rounded-xl p-8 text-center space-y-2">
+            <FlaskConical className="w-7 h-7 text-[#FF5500] mx-auto" />
+            <h3 className="font-display text-lg font-extrabold text-[#09090B]">
+              Tocca una classe qui sopra per iniziare
+            </h3>
+            <p className="text-sm text-zinc-500 max-w-md mx-auto">
+              Puoi passare liberamente da qualsiasi classe del Panetti o del Pitagora ogni volta che cambia il turno in laboratorio.
+            </p>
+          </section>
+        ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Programma Orario della Classe */}
           <section className="lg:col-span-7 bg-white border border-zinc-200 rounded-xl p-5 sm:p-6 space-y-4">
@@ -397,7 +712,7 @@ export const LimKioskView: React.FC<LimKioskViewProps> = ({
                 <CalendarDays className="w-5 h-5 text-[#FF5500] shrink-0" />
                 <div>
                   <h2 className="font-display text-lg font-extrabold tracking-tight text-[#09090B]">
-                    Programma Classe {limClass}
+                    Programma Classe {activeClass}
                   </h2>
                   <p className="text-xs text-zinc-500">
                     Attività del Giorno {selectedDay}
@@ -411,7 +726,7 @@ export const LimKioskView: React.FC<LimKioskViewProps> = ({
 
             {classActivities.length === 0 ? (
               <div className="py-10 text-center text-sm text-zinc-500">
-                Nessuna attività programmata per la classe {limClass} nel Giorno {selectedDay}.
+                Nessuna attività programmata per la classe {activeClass} nel Giorno {selectedDay}.
               </div>
             ) : (
               <div className="space-y-3">
@@ -474,7 +789,7 @@ export const LimKioskView: React.FC<LimKioskViewProps> = ({
               <div className="flex items-center justify-between gap-3 pb-3 border-b border-zinc-100">
                 <div>
                   <h2 className="font-display text-lg font-extrabold tracking-tight text-[#09090B]">
-                    Convocazioni Tornei ({limClass})
+                    Convocazioni Tornei ({activeClass})
                   </h2>
                   <p className="text-xs text-zinc-500">
                     Alunni giustificati nei tornei — Giorno {selectedDay}
@@ -485,7 +800,7 @@ export const LimKioskView: React.FC<LimKioskViewProps> = ({
 
               {classCallups.length === 0 ? (
                 <div className="py-6 text-center text-sm text-zinc-500">
-                  Nessuno studente della {limClass} convocato nei tornei per il Giorno {selectedDay}.
+                  Nessuno studente della {activeClass} convocato nei tornei per il Giorno {selectedDay}.
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -527,7 +842,7 @@ export const LimKioskView: React.FC<LimKioskViewProps> = ({
                 <div className="flex items-center justify-between gap-3 pb-3 border-b border-zinc-100">
                   <div>
                     <h2 className="font-display text-base font-extrabold tracking-tight text-[#09090B]">
-                      Partite della Classe {limClass}
+                      Partite della Classe {activeClass}
                     </h2>
                     <p className="text-xs text-zinc-500">
                       Giorno {selectedDay}
@@ -568,6 +883,9 @@ export const LimKioskView: React.FC<LimKioskViewProps> = ({
             )}
           </div>
         </div>
+        )}
+        </>
+        )}
       </main>
     </div>
   );

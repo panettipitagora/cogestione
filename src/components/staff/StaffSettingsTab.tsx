@@ -21,7 +21,7 @@ interface StaffSettingsTabProps {
 
 const STATO_OPTIONS: { value: StatoEvento; label: string; desc: string }[] = [
   { value: 0, label: '0 · Stay Tuned', desc: 'Schermata attesa con 3 puntini' },
-  { value: 1, label: '1 · Giorno 1', desc: 'Apertura Cultura & Fasi a Gironi' },
+  { value: 1, label: '1 · Giorno 1', desc: 'Apertura Cultura & Ottavi di Finale' },
   { value: 2, label: '2 · Giorno 2', desc: 'Laboratori & Eliminazione Diretta' },
   { value: 3, label: '3 · Giorno 3', desc: 'Assemblea Finale & Finalissime' },
   { value: 4, label: '4 · Assemblea Today', desc: 'Da domani partono le vacanze' },

@@ -1,7 +1,10 @@
 import { CLASSI_ISTITUTO } from '../data/schoolData';
 
+export const LIM_LAB_SLUG = 'laboratorio';
+
 export interface LimRouteMatch {
   isLimMode: boolean;
+  isLabMode: boolean;
   limClass: string | null;
 }
 
@@ -59,28 +62,40 @@ export function parseLimRoute(
 
   const segments = relPath.split('/').filter(Boolean);
   if (segments.length === 0 || segments[0].toLowerCase() !== 'staff') {
-    return { isLimMode: false, limClass: null };
+    return { isLimMode: false, isLabMode: false, limClass: null };
   }
 
   if (segments.length >= 2) {
+    if (segments[1].trim().toLowerCase() === LIM_LAB_SLUG) {
+      return { isLimMode: true, isLabMode: true, limClass: null };
+    }
     const matched = resolveLimClassFromSlug(segments[1]);
-    return { isLimMode: true, limClass: matched };
+    return { isLimMode: true, isLabMode: false, limClass: matched };
   }
 
   const params = new URLSearchParams(search);
+  if (params.get('mode')?.trim().toLowerCase() === LIM_LAB_SLUG) {
+    return { isLimMode: true, isLabMode: true, limClass: null };
+  }
+
   const queryClass = params.get('classe');
   if (queryClass) {
     return {
       isLimMode: true,
+      isLabMode: false,
       limClass: resolveLimClassFromSlug(queryClass),
     };
   }
 
-  return { isLimMode: true, limClass: null };
+  return { isLimMode: true, isLabMode: false, limClass: null };
 }
 
 export function buildLimSetupPath(baseUrl: string = '/'): string {
   return `${normalizeBasePath(baseUrl)}staff`;
+}
+
+export function buildLimLabPath(baseUrl: string = '/'): string {
+  return `${normalizeBasePath(baseUrl)}staff/${LIM_LAB_SLUG}`;
 }
 
 export function buildLimClassPath(classe: string, baseUrl: string = '/'): string {

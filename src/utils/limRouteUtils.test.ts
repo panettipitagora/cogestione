@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { CLASSI_ISTITUTO } from '../data/schoolData';
 import {
   buildLimClassPath,
+  buildLimLabPath,
   buildLimSetupPath,
   formatLimClassSlug,
   parseLimRoute,
@@ -12,37 +13,64 @@ import {
 test('parseLimRoute detects setup route under root and /cogestione base', () => {
   assert.deepEqual(parseLimRoute('/staff', '', '/'), {
     isLimMode: true,
+    isLabMode: false,
     limClass: null,
   });
   assert.deepEqual(parseLimRoute('/cogestione/staff', '', '/cogestione/'), {
     isLimMode: true,
+    isLabMode: false,
     limClass: null,
   });
   assert.deepEqual(parseLimRoute('/cogestione/staff/', '', '/cogestione/'), {
     isLimMode: true,
+    isLabMode: false,
     limClass: null,
   });
+});
+
+test('parseLimRoute detects Modalità Laboratorio route under root and /cogestione base', () => {
+  assert.deepEqual(parseLimRoute('/staff/laboratorio', '', '/'), {
+    isLimMode: true,
+    isLabMode: true,
+    limClass: null,
+  });
+  assert.deepEqual(parseLimRoute('/cogestione/staff/laboratorio/', '', '/cogestione/'), {
+    isLimMode: true,
+    isLabMode: true,
+    limClass: null,
+  });
+  assert.deepEqual(parseLimRoute('/cogestione/staff', '?mode=laboratorio', '/cogestione/'), {
+    isLimMode: true,
+    isLabMode: true,
+    limClass: null,
+  });
+  assert.equal(buildLimLabPath('/cogestione/'), '/cogestione/staff/laboratorio');
 });
 
 test('parseLimRoute resolves locked LIM class from path slug or encoded spaces', () => {
   assert.deepEqual(parseLimRoute('/staff/1G', '', '/'), {
     isLimMode: true,
+    isLabMode: false,
     limClass: '1G',
   });
   assert.deepEqual(parseLimRoute('/cogestione/staff/1g', '', '/cogestione/'), {
     isLimMode: true,
+    isLabMode: false,
     limClass: '1G',
   });
   assert.deepEqual(parseLimRoute('/cogestione/staff/4-ITIA_A', '', '/cogestione/'), {
     isLimMode: true,
+    isLabMode: false,
     limClass: '4 ITIA_A',
   });
   assert.deepEqual(parseLimRoute('/cogestione/staff/4%20ITIA_A', '', '/cogestione/'), {
     isLimMode: true,
+    isLabMode: false,
     limClass: '4 ITIA_A',
   });
   assert.deepEqual(parseLimRoute('/cogestione/staff', '?classe=2B', '/cogestione/'), {
     isLimMode: true,
+    isLabMode: false,
     limClass: '2B',
   });
 });
@@ -50,10 +78,12 @@ test('parseLimRoute resolves locked LIM class from path slug or encoded spaces',
 test('parseLimRoute ignores non-staff routes and falls back cleanly on unknown class', () => {
   assert.deepEqual(parseLimRoute('/cogestione/', '', '/cogestione/'), {
     isLimMode: false,
+    isLabMode: false,
     limClass: null,
   });
   assert.deepEqual(parseLimRoute('/staff/99Z', '', '/'), {
     isLimMode: true,
+    isLabMode: false,
     limClass: null,
   });
 });

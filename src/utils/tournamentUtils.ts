@@ -98,7 +98,7 @@ export function validateNonMixedMatchInput(input: {
     return { valid: false, error: 'Seleziona un giorno valido (Giorno 1, 2 o 3).' };
   }
   if (!input.fase.trim()) {
-    return { valid: false, error: 'Inserisci la fase del torneo (es. Girone A, Quarti, Finale).' };
+    return { valid: false, error: 'Inserisci la fase del torneo (es. Ottavi di Finale, Quarti, Finale).' };
   }
   if (parseTimeToMinutes(input.oraInizio) < 0) {
     return { valid: false, error: 'Inserisci un orario valido nel formato HH:MM.' };
@@ -148,6 +148,95 @@ export function adjustMatchScore(
     punteggioB: nextB,
     updatedAt: new Date().toISOString(),
   };
+}
+
+export function applyAbsoluteScore(
+  match: PartitaTorneo,
+  team: 'A' | 'B',
+  rawScore: number
+): PartitaTorneo {
+  const cleanScore = Number.isFinite(rawScore) ? Math.max(0, Math.floor(rawScore)) : 0;
+  return {
+    ...match,
+    punteggioA: team === 'A' ? cleanScore : match.punteggioA,
+    punteggioB: team === 'B' ? cleanScore : match.punteggioB,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+const DEFAULT_FIELDS_BY_DISCIPLINE: Record<Disciplina, string[]> = {
+  Calcio: ['Campo A', 'Campo B', 'Cortile Centrale'],
+  Pallavolo: ['Palestra Centrale', 'Campo Pallavolo 2', 'Palestra Pitagora'],
+  'Ping Pong': ['Tavolo 1 - Atrio', 'Tavolo 2 - Atrio', 'Tavolo 3 - Atrio'],
+  Scacchi: ['Sala Scacchi 1', 'Sala Scacchi 2', 'Biblioteca'],
+  Olimpiadi: ['Pista Esterna', 'Palestra Centrale', 'Cortile Centrale'],
+};
+
+export function getFieldPresetsForDiscipline(
+  disciplina: Disciplina,
+  existingMatches: PartitaTorneo[] = []
+): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+
+  const pushUnique = (value: string) => {
+    const trimmed = value.trim();
+    if (!trimmed) return;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    result.push(trimmed);
+  };
+
+  for (const preset of DEFAULT_FIELDS_BY_DISCIPLINE[disciplina] ?? []) {
+    pushUnique(preset);
+  }
+  for (const m of existingMatches) {
+    if (m.disciplina === disciplina) {
+      pushUnique(m.campo);
+    }
+  }
+  return result;
+}
+
+export interface SuggestedTeamOption {
+  squadraNome: string;
+  classe: string;
+}
+
+export function extractSuggestedTeams(
+  disciplina: Disciplina,
+  partite: PartitaTorneo[],
+  convocazioni: ConvocazioneTorneo[] = []
+): SuggestedTeamOption[] {
+  const map = new Map<string, SuggestedTeamOption>();
+
+  const register = (squadraNome: string, classe: string) => {
+    const name = squadraNome.trim();
+    const cls = classe.trim();
+    if (!name || !CLASSI_ISTITUTO.includes(cls)) return;
+    const key = `${name.toLowerCase()}__${cls}`;
+    if (!map.has(key)) {
+      map.set(key, { squadraNome: name, classe: cls });
+    }
+  };
+
+  for (const c of convocazioni) {
+    if (c.disciplina === disciplina) {
+      register(c.squadraNome, c.classe);
+    }
+  }
+
+  for (const p of partite) {
+    if (p.disciplina === disciplina) {
+      register(p.squadraA, p.classeA);
+      register(p.squadraB, p.classeB);
+    }
+  }
+
+  return Array.from(map.values()).sort((a, b) =>
+    a.classe.localeCompare(b.classe) || a.squadraNome.localeCompare(b.squadraNome)
+  );
 }
 
 /**

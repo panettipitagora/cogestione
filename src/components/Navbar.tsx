@@ -30,7 +30,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         <BrandLogo />
 
         {/* Zone 2: Desktop Navigation Links */}
-        <nav className="hidden md:flex items-center gap-2">
+        <nav className="hidden lg:flex items-center gap-2">
           <button
             type="button"
             onClick={() => onChangeView('dashboard')}
@@ -107,7 +107,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       {(hasArbitro || hasStaff) && (
         <nav
           aria-label="Navigazione rapida ruoli"
-          className="md:hidden border-t border-zinc-100 px-4 py-1.5 flex items-center gap-2 overflow-x-auto bg-white"
+          className="lg:hidden border-t border-zinc-100 px-4 py-1.5 flex items-center gap-2 overflow-x-auto bg-white"
         >
           <button
             type="button"

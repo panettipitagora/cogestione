@@ -1,13 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CLASSI_PANETTI, CLASSI_PITAGORA } from '../data/schoolData';
+import { CLASSI_PANETTI, CLASSI_PITAGORA, FASI_TORNEO } from '../data/schoolData';
 import type { ConvocazioneTorneo, PartitaTorneo } from '../types';
 import {
   adjustMatchScore,
+  applyAbsoluteScore,
+  extractSuggestedTeams,
   formatStudentCallupSummary,
   formatTeacherRollCall,
   getActivityLiveState,
   getActivityPastelClass,
+  getFieldPresetsForDiscipline,
   groupClassesByYear,
   matchesTeacherSearch,
   substituteStudentInCallups,
@@ -64,7 +67,7 @@ test('validateNonMixedMatchInput enforces valid classes for both teams', () => {
   const invalid = validateNonMixedMatchInput({
     disciplina: 'Pallavolo',
     giorno: 1,
-    fase: 'Girone A',
+    fase: 'Ottavi di Finale',
     oraInizio: '10:00',
     campo: 'Palestra Centrale',
     squadraA: 'Dream Team 4A',
@@ -77,7 +80,7 @@ test('validateNonMixedMatchInput enforces valid classes for both teams', () => {
   const valid = validateNonMixedMatchInput({
     disciplina: 'Pallavolo',
     giorno: 1,
-    fase: 'Girone A',
+    fase: 'Ottavi di Finale',
     oraInizio: '10:00',
     campo: 'Palestra Centrale',
     squadraA: 'Dream Team 4A',
@@ -122,7 +125,7 @@ test('adjustMatchScore increments and never drops below 0', () => {
     id: 'm1',
     disciplina: 'Calcio',
     giorno: 1,
-    fase: 'Girone A',
+    fase: 'Ottavi di Finale',
     oraInizio: '10:00',
     campo: 'Campo A',
     squadraA: 'Real Panetti',
@@ -195,4 +198,144 @@ test('isDemoModeEnabled and sanitizeExternalUrl validate Firebase flags safely',
   );
   assert.equal(sanitizeExternalUrl('javascript:alert(1)'), '');
   assert.equal(sanitizeExternalUrl(''), '');
+});
+
+test('getFieldPresetsForDiscipline merges defaults with existing match venues cleanly', () => {
+  const matches: PartitaTorneo[] = [
+    {
+      id: 'm_v1',
+      disciplina: 'Pallavolo',
+      giorno: 1,
+      fase: 'Ottavi di Finale',
+      oraInizio: '10:00',
+      campo: 'Tensostruttura Nord',
+      squadraA: 'A',
+      classeA: '1A',
+      squadraB: 'B',
+      classeB: '1B',
+      punteggioA: 0,
+      punteggioB: 0,
+      stato: 'in_programma',
+      visibile: true,
+      updatedBy: 'arbitro@panettipitagora.edu.it',
+    },
+    {
+      id: 'm_v2',
+      disciplina: 'Pallavolo',
+      giorno: 1,
+      fase: 'Ottavi di Finale',
+      oraInizio: '10:30',
+      campo: 'palestra centrale',
+      squadraA: 'C',
+      classeA: '2A',
+      squadraB: 'D',
+      classeB: '2B',
+      punteggioA: 0,
+      punteggioB: 0,
+      stato: 'in_programma',
+      visibile: true,
+      updatedBy: 'arbitro@panettipitagora.edu.it',
+    },
+  ];
+  const presets = getFieldPresetsForDiscipline('Pallavolo', matches);
+  assert.equal(presets.includes('Palestra Centrale'), true);
+  assert.equal(presets.includes('Tensostruttura Nord'), true);
+  assert.equal(
+    presets.filter((p) => p.toLowerCase() === 'palestra centrale').length,
+    1
+  );
+});
+
+test('extractSuggestedTeams deduplicates registered teams and past match teams for discipline', () => {
+  const matches: PartitaTorneo[] = [
+    {
+      id: 'm_t1',
+      disciplina: 'Pallavolo',
+      giorno: 1,
+      fase: 'Ottavi di Finale',
+      oraInizio: '10:00',
+      campo: 'Palestra Centrale',
+      squadraA: 'Volley 4A',
+      classeA: '4 ITIA_A',
+      squadraB: 'Schiacciatori 5C',
+      classeB: '5 ITIA_C',
+      punteggioA: 1,
+      punteggioB: 0,
+      stato: 'live',
+      visibile: true,
+      updatedBy: 'arbitro@panettipitagora.edu.it',
+    },
+  ];
+  const callups: ConvocazioneTorneo[] = [
+    {
+      id: 'c_t1',
+      studenteNome: 'Sofia Pellegrini',
+      classe: '4 ITIA_A',
+      squadraNome: 'Volley 4A',
+      disciplina: 'Pallavolo',
+      giorno: 1,
+      oraInizio: '11:15',
+      oraFine: '12:30',
+      campo: 'Palestra Centrale',
+      visibile: true,
+      updatedBy: 'staff@panettipitagora.edu.it',
+    },
+    {
+      id: 'c_t2',
+      studenteNome: 'Mario Rossi',
+      classe: '4 ITIA_A',
+      squadraNome: 'Real Panetti',
+      disciplina: 'Calcio',
+      giorno: 1,
+      oraInizio: '10:30',
+      oraFine: '11:45',
+      campo: 'Campo A',
+      visibile: true,
+      updatedBy: 'staff@panettipitagora.edu.it',
+    },
+  ];
+
+  const volleyTeams = extractSuggestedTeams('Pallavolo', matches, callups);
+  assert.equal(volleyTeams.length, 2);
+  assert.deepEqual(
+    volleyTeams.map((t) => `${t.squadraNome}|${t.classe}`),
+    ['Volley 4A|4 ITIA_A', 'Schiacciatori 5C|5 ITIA_C']
+  );
+});
+
+test('applyAbsoluteScore sets non-negative integer scores', () => {
+  const match: PartitaTorneo = {
+    id: 'm_abs',
+    disciplina: 'Ping Pong',
+    giorno: 1,
+    fase: 'Finale',
+    oraInizio: '12:00',
+    campo: 'Tavolo 1',
+    squadraA: 'A',
+    classeA: '1G',
+    squadraB: 'B',
+    classeB: '2B',
+    punteggioA: 4,
+    punteggioB: 7,
+    stato: 'live',
+    visibile: true,
+    updatedBy: 'arbitro@panettipitagora.edu.it',
+  };
+  assert.equal(applyAbsoluteScore(match, 'A', 11.8).punteggioA, 11);
+  assert.equal(applyAbsoluteScore(match, 'B', -3).punteggioB, 0);
+});
+
+test('FASI_TORNEO starts from Ottavi di Finale and excludes group stages (Girone A-D)', () => {
+  assert.equal(FASI_TORNEO[0], 'Ottavi di Finale');
+  assert.equal(
+    FASI_TORNEO.some((fase) => fase.toLowerCase().includes('girone')),
+    false
+  );
+  assert.deepEqual(FASI_TORNEO, [
+    'Ottavi di Finale',
+    'Quarti di Finale',
+    'Semifinale',
+    'Finale 3°/4° Posto',
+    'Finale',
+  ]);
 });

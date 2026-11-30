@@ -71,7 +71,9 @@ import {
 } from './utils/eventConfigUtils';
 import {
   buildLimClassPath,
+  buildLimLabPath,
   formatLimClassSlug,
+  LIM_LAB_SLUG,
   normalizeBasePath,
   parseLimRoute,
   type LimRouteMatch,
@@ -151,7 +153,39 @@ function AppShell() {
     const prevAppleTitle = appleTitleMeta?.getAttribute('content') ?? null;
     let blobUrl: string | null = null;
 
-    if (limRoute.limClass) {
+    if (limRoute.isLabMode) {
+      const targetPath = buildLimLabPath(base);
+      document.title = 'LIM Laboratorio — Tre Giorni di Cultura e Sport';
+      if (appleTitleMeta) {
+        appleTitleMeta.setAttribute('content', 'LIM Lab');
+      }
+      if (manifestLink) {
+        if (import.meta.env.DEV) {
+          const dynamicManifest = {
+            id: targetPath,
+            name: 'LIM Laboratorio · Tre Giorni di Cultura e Sport',
+            short_name: 'LIM Lab',
+            description: 'Schermo LIM Modalità Laboratorio — tutte le classi Panetti e Pitagora',
+            start_url: targetPath,
+            scope: targetPath,
+            display: 'standalone',
+            theme_color: '#09090B',
+            background_color: '#09090B',
+            icons: [
+              { src: `${base}pwa-192x192.png`, sizes: '192x192', type: 'image/png', purpose: 'any' },
+              { src: `${base}pwa-512x512.png`, sizes: '512x512', type: 'image/png', purpose: 'any' },
+              { src: `${base}pwa-maskable-512x512.png`, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+            ],
+          };
+          blobUrl = URL.createObjectURL(
+            new Blob([JSON.stringify(dynamicManifest)], { type: 'application/manifest+json' })
+          );
+          manifestLink.setAttribute('href', blobUrl);
+        } else {
+          manifestLink.setAttribute('href', `${base}staff/${LIM_LAB_SLUG}/manifest.webmanifest`);
+        }
+      }
+    } else if (limRoute.limClass) {
       const cls = limRoute.limClass;
       const slug = formatLimClassSlug(cls);
       const targetPath = buildLimClassPath(cls, base);
@@ -201,7 +235,7 @@ function AppShell() {
         URL.revokeObjectURL(blobUrl);
       }
     };
-  }, [limRoute.isLimMode, limRoute.limClass]);
+  }, [limRoute.isLimMode, limRoute.isLabMode, limRoute.limClass]);
 
   // Support deterministic ?autostart=1, ?demo=<preset>, ?state=0..4, ?demoMode=1 for direct preview/verification
   useEffect(() => {
@@ -473,7 +507,13 @@ function AppShell() {
   const handleSelectLimClass = (classe: string) => {
     const nextPath = buildLimClassPath(classe, import.meta.env.BASE_URL);
     window.history.pushState({}, '', `${nextPath}${window.location.search}`);
-    setLimRoute({ isLimMode: true, limClass: classe });
+    setLimRoute({ isLimMode: true, isLabMode: false, limClass: classe });
+  };
+
+  const handleSelectLimLab = () => {
+    const nextPath = buildLimLabPath(import.meta.env.BASE_URL);
+    window.history.pushState({}, '', `${nextPath}${window.location.search}`);
+    setLimRoute({ isLimMode: true, isLabMode: true, limClass: null });
   };
 
   const handleReportTeacher = async (note: string) => {
@@ -713,11 +753,13 @@ function AppShell() {
     return (
       <LimKioskView
         limClass={limRoute.limClass}
+        isLabMode={limRoute.isLabMode}
         impostazioni={impostazioni}
         attivita={attivita}
         convocazioni={convocazioni}
         partite={partite}
         onSelectLimClass={handleSelectLimClass}
+        onSelectLimLab={handleSelectLimLab}
       />
     );
   }
@@ -833,6 +875,7 @@ function AppShell() {
           <RefereeConsole
             user={currentUser}
             partite={partite}
+            convocazioni={convocazioni}
             defaultDay={activeEventDay}
             onSavePartita={handleSavePartita}
             onDeletePartita={handleDeletePartita}
