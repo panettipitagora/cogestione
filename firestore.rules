@@ -217,8 +217,11 @@ service cloud.firestore {
 
     function isValidTabelloneTorneo(data) {
       return data.keys().hasAll(['disciplina', 'totalTeams', 'bracketSize', 'nodes', 'visibile', 'updatedBy', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['disciplina', 'totalTeams', 'bracketSize', 'nodes', 'visibile', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['disciplina', 'titolo', 'sede', 'fascia', 'totalTeams', 'bracketSize', 'nodes', 'visibile', 'updatedBy', 'createdAt', 'updatedAt'])
         && isValidDisciplina(data.disciplina)
+        && (!('titolo' in data) || (data.titolo is string && data.titolo.size() <= 100))
+        && (!('sede' in data) || data.sede in ['', 'Panetti', 'Pitagora'])
+        && (!('fascia' in data) || data.fascia in ['', '1-3', '4-5'])
         && data.totalTeams is int && data.totalTeams >= 0 && data.totalTeams <= 64
         && data.bracketSize is int && data.bracketSize in [2, 4, 8, 16, 32]
         && data.nodes is list && data.nodes.size() >= 1 && data.nodes.size() <= 31
@@ -405,6 +408,7 @@ service cloud.firestore {
             isRefereeFor(existing().disciplina)
             && incoming().disciplina == existing().disciplina
             && incoming().diff(existing()).affectedKeys().hasOnly(['nodes', 'updatedBy', 'updatedAt'])
+            && incoming().nodes.size() >= existing().nodes.size()
           )
         );
       allow delete: if isValidId(bracketId) && isStaff();

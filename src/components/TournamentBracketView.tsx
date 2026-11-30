@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
   Award,
@@ -10,6 +10,7 @@ import {
   Plus,
   Radio,
   Sparkles,
+  Trash2,
   Trophy,
   X,
 } from 'lucide-react';
@@ -24,8 +25,11 @@ import type {
   TabelloneTorneo,
 } from '../types';
 import {
+  filterTeamsForBracket,
   generateEliminationBracket,
-  getBracketDocId,
+  getBracketDisplayTitle,
+  PALLAVOLO_BRACKET_PRESETS,
+  removeBracketNode,
   updateBracketNode,
 } from '../utils/bracketUtils';
 
@@ -34,13 +38,19 @@ interface TournamentBracketViewProps {
   squadre: SquadraTorneo[];
   canEditForDiscipline?: (disciplina: Disciplina) => boolean;
   canResetBracket?: boolean;
+  /** Strictly true ONLY for Staff views — never enabled for Referees or regular users. */
+  canDeleteBlocks?: boolean;
   userEmail?: string;
   onSaveTabellone?: (
     bracket: Omit<TabelloneTorneo, 'createdAt' | 'updatedAt'>,
     options?: { isStructureReset?: boolean }
   ) => Promise<void>;
+  /** Strictly Staff-only whole-bracket deletion handler. */
+  onDeleteTabellone?: (bracketId: string) => Promise<void>;
   initialDisciplina?: Disciplina;
   allowedDisciplines?: Disciplina[];
+  controlledBracketId?: string | null;
+  onSelectBracketId?: (bracketId: string) => void;
   highlightClasse?: string | null;
 }
 
@@ -49,15 +59,21 @@ function slotDisplayName(slot: BracketSlot): string {
   return slot.squadraNome || 'Da definire';
 }
 
+const PRESET_ORDER = new Map(PALLAVOLO_BRACKET_PRESETS.map((p, idx) => [p.id, idx]));
+
 export const TournamentBracketView: React.FC<TournamentBracketViewProps> = ({
   tabelloni,
   squadre,
   canEditForDiscipline,
   canResetBracket = false,
+  canDeleteBlocks = false,
   userEmail = 'Staff Lista 1 EN-CORE',
   onSaveTabellone,
+  onDeleteTabellone,
   initialDisciplina,
   allowedDisciplines,
+  controlledBracketId,
+  onSelectBracketId,
   highlightClasse,
 }) => {
   const availableDisciplines =
@@ -75,7 +91,56 @@ export const TournamentBracketView: React.FC<TournamentBracketViewProps> = ({
     return withExisting ?? availableDisciplines[0] ?? 'Calcio';
   });
 
+  useEffect(() => {
+    if (
+      initialDisciplina &&
+      availableDisciplines.includes(initialDisciplina) &&
+      allowedDisciplines?.length === 1
+    ) {
+      setSelectedDisciplina(initialDisciplina);
+    }
+  }, [initialDisciplina, allowedDisciplines, availableDisciplines]);
+
+  const disciplineBrackets = useMemo(() => {
+    const list = tabelloni.filter((t) => t.disciplina === selectedDisciplina);
+    return [...list].sort((a, b) => {
+      const orderA = PRESET_ORDER.get(a.id) ?? 99;
+      const orderB = PRESET_ORDER.get(b.id) ?? 99;
+      if (orderA !== orderB) return orderA - orderB;
+      return getBracketDisplayTitle(a).localeCompare(getBracketDisplayTitle(b));
+    });
+  }, [tabelloni, selectedDisciplina]);
+
+  const [internalBracketId, setInternalBracketId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (controlledBracketId !== undefined && controlledBracketId !== null) {
+      setInternalBracketId(controlledBracketId);
+    }
+  }, [controlledBracketId]);
+
+  const activeBracket = useMemo(() => {
+    if (disciplineBrackets.length === 0) return null;
+    const targetId = controlledBracketId ?? internalBracketId;
+    if (targetId) {
+      const matched = disciplineBrackets.find((b) => b.id === targetId);
+      if (matched) return matched;
+    }
+    if (highlightClasse) {
+      const withMyClass = disciplineBrackets.find((b) =>
+        b.nodes.some(
+          (n) =>
+            n.slotA.classe === highlightClasse || n.slotB.classe === highlightClasse
+        )
+      );
+      if (withMyClass) return withMyClass;
+    }
+    return disciplineBrackets[0] ?? null;
+  }, [disciplineBrackets, controlledBracketId, internalBracketId, highlightClasse]);
+
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
+  const [confirmDeleteNodeId, setConfirmDeleteNodeId] = useState<string | null>(null);
+  const [confirmDeleteBracketId, setConfirmDeleteBracketId] = useState<string | null>(null);
   const [draftSlotA, setDraftSlotA] = useState<BracketSlot>({
     squadraNome: 'Da definire',
     classe: '',
@@ -93,34 +158,42 @@ export const TournamentBracketView: React.FC<TournamentBracketViewProps> = ({
   const [draftCampo, setDraftCampo] = useState<string>('Campo Centrale');
   const [saving, setSaving] = useState(false);
 
-  const activeBracket = useMemo(() => {
-    const docId = getBracketDocId(selectedDisciplina);
-    return (
-      tabelloni.find(
-        (t) => t.id === docId || t.disciplina === selectedDisciplina
-      ) ?? null
-    );
-  }, [tabelloni, selectedDisciplina]);
-
   const disciplineTeams = useMemo(
     () => squadre.filter((s) => s.disciplina === selectedDisciplina),
     [squadre, selectedDisciplina]
   );
 
+  const matchingBracketTeams = useMemo(() => {
+    if (!activeBracket || (!activeBracket.sede && !activeBracket.fascia)) {
+      return disciplineTeams;
+    }
+    return filterTeamsForBracket(squadre, selectedDisciplina, {
+      sede: activeBracket.sede,
+      fascia: activeBracket.fascia,
+    });
+  }, [activeBracket, disciplineTeams, squadre, selectedDisciplina]);
+
+  const otherDisciplineTeams = useMemo(() => {
+    const matchingIds = new Set(matchingBracketTeams.map((t) => t.id));
+    return disciplineTeams.filter((t) => !matchingIds.has(t.id));
+  }, [disciplineTeams, matchingBracketTeams]);
+
   const canEditCurrent = Boolean(
     onSaveTabellone && canEditForDiscipline?.(selectedDisciplina)
   );
+  const allowStaffDelete = Boolean(canDeleteBlocks && onSaveTabellone);
 
   const rounds = useMemo(() => {
     if (!activeBracket) return [];
     const totalRounds = Math.max(1, Math.log2(activeBracket.bracketSize));
     const grouped: BracketMatchNode[][] = [];
     for (let r = 0; r < totalRounds; r += 1) {
-      grouped.push(
-        activeBracket.nodes
-          .filter((n) => n.roundIndex === r)
-          .sort((a, b) => a.matchIndex - b.matchIndex)
-      );
+      const roundNodes = activeBracket.nodes
+        .filter((n) => n.roundIndex === r)
+        .sort((a, b) => a.matchIndex - b.matchIndex);
+      if (roundNodes.length > 0) {
+        grouped.push(roundNodes);
+      }
     }
     return grouped;
   }, [activeBracket]);
@@ -135,9 +208,17 @@ export const TournamentBracketView: React.FC<TournamentBracketViewProps> = ({
     return null;
   }, [rounds]);
 
+  const handleSelectSubBracket = (bracketId: string) => {
+    setInternalBracketId(bracketId);
+    setConfirmDeleteNodeId(null);
+    setConfirmDeleteBracketId(null);
+    onSelectBracketId?.(bracketId);
+  };
+
   const openEditor = (node: BracketMatchNode) => {
     if (!canEditCurrent) return;
     setEditingNodeId(node.id);
+    setConfirmDeleteNodeId(null);
     setDraftSlotA({ ...node.slotA });
     setDraftSlotB({ ...node.slotB });
     setDraftScoreA(node.punteggioA);
@@ -210,6 +291,41 @@ export const TournamentBracketView: React.FC<TournamentBracketViewProps> = ({
     }
   };
 
+  const handleDeleteNode = async (nodeId: string) => {
+    if (!allowStaffDelete || !activeBracket || !onSaveTabellone) return;
+    setSaving(true);
+    try {
+      const nextBracket = removeBracketNode(activeBracket, nodeId, userEmail);
+      if (nextBracket === null) {
+        if (onDeleteTabellone) {
+          await onDeleteTabellone(activeBracket.id);
+        }
+      } else {
+        await onSaveTabellone(nextBracket, { isStructureReset: true });
+      }
+      setConfirmDeleteNodeId(null);
+      if (editingNodeId === nodeId) {
+        setEditingNodeId(null);
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteWholeBracket = async (bracketId: string) => {
+    if (!allowStaffDelete || !onDeleteTabellone) return;
+    setSaving(true);
+    try {
+      await onDeleteTabellone(bracketId);
+      setConfirmDeleteBracketId(null);
+      if (internalBracketId === bracketId) {
+        setInternalBracketId(null);
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleQuickCreateBracket = async (shuffle: boolean) => {
     if (!onSaveTabellone) return;
     setSaving(true);
@@ -220,6 +336,7 @@ export const TournamentBracketView: React.FC<TournamentBracketViewProps> = ({
         { shuffle, updatedBy: userEmail }
       );
       await onSaveTabellone(generated, { isStructureReset: true });
+      setInternalBracketId(generated.id);
     } finally {
       setSaving(false);
     }
@@ -240,31 +357,72 @@ export const TournamentBracketView: React.FC<TournamentBracketViewProps> = ({
             </h2>
             <p className="text-xs text-zinc-500 mt-0.5">
               {canEditCurrent
-                ? 'Tocca un qualsiasi blocco incontro per modificare gli accoppiamenti post-sorteggio, il punteggio o il vincitore.'
+                ? allowStaffDelete
+                  ? 'Tocca un blocco per modificare accoppiamento e punteggio, oppure usa l’icona cestino per eliminare blocchi o tabelloni.'
+                  : 'Tocca un qualsiasi blocco incontro per modificare gli accoppiamenti post-sorteggio, il punteggio o il vincitore.'
                 : 'Piramide ad eliminazione diretta aggiornata in tempo reale dai campi e dallo Staff.'}
             </p>
           </div>
 
           {activeBracket && (
-            <div className="text-xs font-mono text-zinc-600 tabular-nums shrink-0">
-              {activeBracket.totalTeams} squadre · Tabellone a {activeBracket.bracketSize}
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <span className="text-xs font-mono text-zinc-600 tabular-nums">
+                {activeBracket.totalTeams} squadre · Tabellone a {activeBracket.bracketSize}
+              </span>
+              {allowStaffDelete && onDeleteTabellone && (
+                confirmDeleteBracketId === activeBracket.id ? (
+                  <div className="inline-flex items-center gap-1.5 bg-red-50 border border-red-200 rounded-lg px-2 py-1">
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => handleDeleteWholeBracket(activeBracket.id)}
+                      className="text-xs font-display font-bold text-red-700 hover:underline cursor-pointer"
+                    >
+                      Conferma elimina
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteBracketId(null)}
+                      className="text-xs font-semibold text-zinc-600 cursor-pointer"
+                    >
+                      Annulla
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteBracketId(activeBracket.id)}
+                    aria-label={`Elimina tabellone ${getBracketDisplayTitle(activeBracket)}`}
+                    className="min-h-[34px] px-2.5 py-1 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 text-xs font-display font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Elimina Tabellone</span>
+                  </button>
+                )
+              )}
             </div>
           )}
         </div>
 
+        {/* Discipline Buttons */}
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
           {availableDisciplines.map((d) => {
             const active = selectedDisciplina === d;
-            const dBracket = tabelloni.find(
-              (t) => t.id === getBracketDocId(d) || t.disciplina === d
+            const matchingBrackets = tabelloni.filter((t) => t.disciplina === d);
+            const hasLive = matchingBrackets.some((b) =>
+              b.nodes.some((n) => n.stato === 'live')
             );
-            const hasLive = dBracket?.nodes.some((n) => n.stato === 'live');
             const teamsCount = squadre.filter((s) => s.disciplina === d).length;
             return (
               <button
                 key={d}
                 type="button"
-                onClick={() => setSelectedDisciplina(d)}
+                onClick={() => {
+                  setSelectedDisciplina(d);
+                  setInternalBracketId(null);
+                  setConfirmDeleteNodeId(null);
+                  setConfirmDeleteBracketId(null);
+                }}
                 className={`min-h-[42px] px-3.5 py-2 rounded-xl text-xs font-display font-bold transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-2 cursor-pointer ${
                   active
                     ? 'bg-[#09090B] text-white'
@@ -275,6 +433,14 @@ export const TournamentBracketView: React.FC<TournamentBracketViewProps> = ({
                 {hasLive ? (
                   <span className="font-mono text-[10px] font-extrabold text-[#FF5500]">
                     LIVE
+                  </span>
+                ) : matchingBrackets.length > 1 ? (
+                  <span
+                    className={`font-mono text-[11px] tabular-nums ${
+                      active ? 'text-[#FF7A00]' : 'text-zinc-500'
+                    }`}
+                  >
+                    {matchingBrackets.length} tab.
                   </span>
                 ) : teamsCount > 0 ? (
                   <span
@@ -289,6 +455,59 @@ export const TournamentBracketView: React.FC<TournamentBracketViewProps> = ({
             );
           })}
         </div>
+
+        {/* Multi-Bracket Division Selector (e.g. Pallavolo Panetti/Pitagora 1ª-3ª vs 4ª-5ª or Custom Brackets) */}
+        {disciplineBrackets.length > 0 &&
+          (disciplineBrackets.length > 1 ||
+            Boolean(activeBracket?.sede) ||
+            Boolean(activeBracket?.fascia) ||
+            Boolean(activeBracket?.titolo)) && (
+            <div className="pt-2 border-t border-zinc-100 space-y-1.5">
+              <p className="text-[11px] font-display font-bold uppercase tracking-wider text-zinc-500">
+                {selectedDisciplina === 'Pallavolo'
+                  ? 'Seleziona Tabellone per Sede & Classi'
+                  : 'Tabelloni Disponibili'}
+              </p>
+              <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                {disciplineBrackets.map((b) => {
+                  const isActive = activeBracket?.id === b.id;
+                  const bLive = b.nodes.some((n) => n.stato === 'live');
+                  const title = getBracketDisplayTitle(b);
+                  return (
+                    <button
+                      key={b.id}
+                      type="button"
+                      onClick={() => handleSelectSubBracket(b.id)}
+                      className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-display font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-2 transition-colors cursor-pointer ${
+                        isActive
+                          ? 'bg-[#FF5500] border-[#FF5500] text-white'
+                          : 'bg-[#F8FAFC] border-zinc-200 text-[#09090B] hover:border-[#FF5500]'
+                      }`}
+                    >
+                      <span>{title}</span>
+                      {bLive ? (
+                        <span
+                          className={`font-mono text-[10px] font-extrabold ${
+                            isActive ? 'text-white' : 'text-[#FF5500]'
+                          }`}
+                        >
+                          LIVE
+                        </span>
+                      ) : (
+                        <span
+                          className={`font-mono text-[10px] tabular-nums ${
+                            isActive ? 'text-white/85' : 'text-zinc-500'
+                          }`}
+                        >
+                          {b.nodes.length} bl.
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
       </div>
 
       {/* Bracket Pyramid Canvas */}
@@ -321,6 +540,17 @@ export const TournamentBracketView: React.FC<TournamentBracketViewProps> = ({
         </div>
       ) : (
         <div className="bg-white border border-zinc-200 rounded-xl p-4 sm:p-5 space-y-3">
+          {activeBracket && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-zinc-100">
+              <p className="font-display text-sm font-extrabold text-[#09090B]">
+                {selectedDisciplina} · {getBracketDisplayTitle(activeBracket)}
+              </p>
+              <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
+                {activeBracket.nodes.length} blocchi attivi
+              </span>
+            </div>
+          )}
+
           <div className="overflow-x-auto pb-2 -mx-1 px-1">
             <div
               className="inline-flex items-stretch min-w-max"
@@ -371,107 +601,147 @@ export const TournamentBracketView: React.FC<TournamentBracketViewProps> = ({
                               />
                             )}
 
-                            {/* Match Block Card */}
-                            <button
-                              type="button"
-                              onClick={() => openEditor(node)}
-                              disabled={!canEditCurrent}
-                              className={`flex-1 min-w-0 text-left rounded-xl border p-3 transition-colors ${
-                                canEditCurrent
-                                  ? 'cursor-pointer hover:border-[#FF5500]'
-                                  : 'cursor-default'
-                              } ${
+                            {/* Match Block Card (no nested buttons: Staff delete action sits cleanly in card header) */}
+                            <div
+                              className={`flex-1 min-w-0 rounded-xl border transition-colors overflow-hidden ${
                                 isLive
                                   ? 'surface-active-orange border-[#FF5500]'
                                   : hasHighlight
                                   ? 'bg-[#FFF7F2] border-[#FF5500]/50'
                                   : 'bg-[#F8FAFC] border-zinc-200'
-                              }`}
+                              } ${canEditCurrent ? 'hover:border-[#FF5500]' : ''}`}
                             >
-                              {/* Top Metadata Line (no pills) */}
-                              <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-zinc-200/80 text-[10px] font-mono text-zinc-500">
+                              {/* Top Metadata Bar */}
+                              <div className="flex items-center justify-between gap-2 px-3 pt-2.5 pb-1.5 border-b border-zinc-200/80 text-[10px] font-mono text-zinc-500">
                                 <span className="truncate tabular-nums">
                                   G{node.giorno ?? 1} · {node.oraInizio ?? '--:--'} ·{' '}
                                   {node.campo ?? 'Campo'}
                                 </span>
-                                <span className="inline-flex items-center gap-1 shrink-0 font-display font-extrabold uppercase">
-                                  {isLive ? (
-                                    <span className="text-[#FF5500]">LIVE</span>
-                                  ) : isDone ? (
-                                    <span className="text-zinc-500">Fine</span>
-                                  ) : (
-                                    <span className="text-zinc-500">Prog</span>
-                                  )}
-                                  {canEditCurrent && (
-                                    <Pencil className="w-3 h-3 text-zinc-400" />
-                                  )}
-                                </span>
-                              </div>
-
-                              {/* Slot A */}
-                              <div
-                                className={`flex items-center justify-between gap-2 py-1 ${
-                                  node.winnerSlot === 'A'
-                                    ? 'text-[#09090B] font-extrabold'
-                                    : node.winnerSlot === 'B' || node.slotA.isBye
-                                    ? 'text-zinc-400'
-                                    : 'text-[#09090B]'
-                                }`}
-                              >
-                                <div className="min-w-0 flex-1">
-                                  <p className="font-display text-xs leading-tight truncate">
-                                    {slotDisplayName(node.slotA)}
-                                  </p>
-                                  {node.slotA.classe && (
-                                    <p className="font-mono text-[10px] text-[#FF5500] truncate">
-                                      {node.slotA.classe}
-                                    </p>
+                                <div className="inline-flex items-center gap-1.5 shrink-0">
+                                  <span className="font-display font-extrabold uppercase">
+                                    {isLive ? (
+                                      <span className="text-[#FF5500]">LIVE</span>
+                                    ) : isDone ? (
+                                      <span className="text-zinc-500">Fine</span>
+                                    ) : (
+                                      <span className="text-zinc-500">Prog</span>
+                                    )}
+                                  </span>
+                                  {allowStaffDelete && (
+                                    confirmDeleteNodeId === node.id ? (
+                                      <div className="inline-flex items-center gap-1 bg-red-50 border border-red-200 rounded px-1.5 py-0.5">
+                                        <button
+                                          type="button"
+                                          disabled={saving}
+                                          onClick={() => handleDeleteNode(node.id)}
+                                          className="text-[10px] font-display font-bold text-red-700 hover:underline cursor-pointer"
+                                        >
+                                          Elimina
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => setConfirmDeleteNodeId(null)}
+                                          className="text-[10px] font-semibold text-zinc-500 cursor-pointer"
+                                        >
+                                          No
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmDeleteNodeId(node.id)}
+                                        aria-label={`Elimina blocco ${node.fase} ${node.id}`}
+                                        title="Elimina blocco (solo Staff)"
+                                        className="p-1 rounded text-zinc-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                                      >
+                                        <Trash2 className="w-3 h-3" />
+                                      </button>
+                                    )
                                   )}
                                 </div>
-                                <span
-                                  className={`font-mono text-xs font-extrabold tabular-nums px-1.5 py-0.5 rounded ${
+                              </div>
+
+                              {/* Matchup Body Button */}
+                              <button
+                                type="button"
+                                onClick={() => openEditor(node)}
+                                disabled={!canEditCurrent}
+                                className={`w-full text-left px-3 pb-2.5 pt-1.5 ${
+                                  canEditCurrent ? 'cursor-pointer' : 'cursor-default'
+                                }`}
+                              >
+                                {/* Slot A */}
+                                <div
+                                  className={`flex items-center justify-between gap-2 py-1 ${
                                     node.winnerSlot === 'A'
-                                      ? 'bg-[#FF5500] text-white'
-                                      : 'bg-white border border-zinc-200 text-[#09090B]'
+                                      ? 'text-[#09090B] font-extrabold'
+                                      : node.winnerSlot === 'B' || node.slotA.isBye
+                                      ? 'text-zinc-400'
+                                      : 'text-[#09090B]'
                                   }`}
                                 >
-                                  {node.slotA.isBye ? '—' : node.punteggioA}
-                                </span>
-                              </div>
-
-                              <div className="border-t border-zinc-200/70 my-0.5" />
-
-                              {/* Slot B */}
-                              <div
-                                className={`flex items-center justify-between gap-2 py-1 ${
-                                  node.winnerSlot === 'B'
-                                    ? 'text-[#09090B] font-extrabold'
-                                    : node.winnerSlot === 'A' || node.slotB.isBye
-                                    ? 'text-zinc-400'
-                                    : 'text-[#09090B]'
-                                }`}
-                              >
-                                <div className="min-w-0 flex-1">
-                                  <p className="font-display text-xs leading-tight truncate">
-                                    {slotDisplayName(node.slotB)}
-                                  </p>
-                                  {node.slotB.classe && (
-                                    <p className="font-mono text-[10px] text-[#FF5500] truncate">
-                                      {node.slotB.classe}
+                                  <div className="min-w-0 flex-1">
+                                    <p className="font-display text-xs leading-tight truncate">
+                                      {slotDisplayName(node.slotA)}
                                     </p>
-                                  )}
+                                    {node.slotA.classe && (
+                                      <p className="font-mono text-[10px] text-[#FF5500] truncate">
+                                        {node.slotA.classe}
+                                      </p>
+                                    )}
+                                  </div>
+                                  <span
+                                    className={`font-mono text-xs font-extrabold tabular-nums px-1.5 py-0.5 rounded ${
+                                      node.winnerSlot === 'A'
+                                        ? 'bg-[#FF5500] text-white'
+                                        : 'bg-white border border-zinc-200 text-[#09090B]'
+                                    }`}
+                                  >
+                                    {node.slotA.isBye ? '—' : node.punteggioA}
+                                  </span>
                                 </div>
-                                <span
-                                  className={`font-mono text-xs font-extrabold tabular-nums px-1.5 py-0.5 rounded ${
+
+                                <div className="border-t border-zinc-200/70 my-0.5" />
+
+                                {/* Slot B */}
+                                <div
+                                  className={`flex items-center justify-between gap-2 py-1 ${
                                     node.winnerSlot === 'B'
-                                      ? 'bg-[#FF5500] text-white'
-                                      : 'bg-white border border-zinc-200 text-[#09090B]'
+                                      ? 'text-[#09090B] font-extrabold'
+                                      : node.winnerSlot === 'A' || node.slotB.isBye
+                                      ? 'text-zinc-400'
+                                      : 'text-[#09090B]'
                                   }`}
                                 >
-                                  {node.slotB.isBye ? '—' : node.punteggioB}
-                                </span>
-                              </div>
-                            </button>
+                                  <div className="min-w-0 flex-1">
+                                    <p className="font-display text-xs leading-tight truncate">
+                                      {slotDisplayName(node.slotB)}
+                                    </p>
+                                    {node.slotB.classe && (
+                                      <p className="font-mono text-[10px] text-[#FF5500] truncate">
+                                        {node.slotB.classe}
+                                      </p>
+                                    )}
+                                  </div>
+                                  <span
+                                    className={`font-mono text-xs font-extrabold tabular-nums px-1.5 py-0.5 rounded ${
+                                      node.winnerSlot === 'B'
+                                        ? 'bg-[#FF5500] text-white'
+                                        : 'bg-white border border-zinc-200 text-[#09090B]'
+                                    }`}
+                                  >
+                                    {node.slotB.isBye ? '—' : node.punteggioB}
+                                  </span>
+                                </div>
+
+                                {canEditCurrent && (
+                                  <div className="mt-1 pt-1 border-t border-zinc-200/60 flex items-center justify-end gap-1 text-[10px] font-display font-bold text-zinc-500">
+                                    <Pencil className="w-2.5 h-2.5 text-[#FF5500]" />
+                                    <span>Modifica blocco</span>
+                                  </div>
+                                )}
+                              </button>
+                            </div>
 
                             {/* Outgoing Pyramid Connector Arms */}
                             {!isLastRound && (
@@ -501,8 +771,10 @@ export const TournamentBracketView: React.FC<TournamentBracketViewProps> = ({
                   <p className="text-xs font-display font-extrabold uppercase tracking-wider text-[#FF5500]">
                     Campione
                   </p>
-                  <p className="text-[11px] font-mono text-zinc-500">
-                    {selectedDisciplina}
+                  <p className="text-[11px] font-mono text-zinc-500 truncate">
+                    {activeBracket
+                      ? getBracketDisplayTitle(activeBracket)
+                      : selectedDisciplina}
                   </p>
                 </div>
                 <div className="flex-1 flex items-center">
@@ -553,7 +825,7 @@ export const TournamentBracketView: React.FC<TournamentBracketViewProps> = ({
             <div className="bg-[#09090B] text-white px-5 py-4 flex items-center justify-between gap-3 shrink-0">
               <div>
                 <p className="text-[11px] font-display font-bold uppercase tracking-wider text-[#FF7A00]">
-                  {selectedDisciplina} · Modifica Blocco Tabellone
+                  {selectedDisciplina} · {getBracketDisplayTitle(activeBracket)}
                 </p>
                 <h3
                   id="bracket-node-editor-title"
@@ -612,11 +884,20 @@ export const TournamentBracketView: React.FC<TournamentBracketViewProps> = ({
                     className="w-full min-h-[40px] px-2.5 py-1.5 rounded-lg border border-zinc-300 bg-white text-xs font-semibold text-[#09090B]"
                   >
                     <option value="">Scegli squadra registrata...</option>
-                    {disciplineTeams.map((t) => (
+                    {matchingBracketTeams.map((t) => (
                       <option key={t.id} value={t.id}>
                         {t.nomeSquadra} ({t.classe})
                       </option>
                     ))}
+                    {otherDisciplineTeams.length > 0 && (
+                      <optgroup label="Altre squadre della disciplina">
+                        {otherDisciplineTeams.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.nomeSquadra} ({t.classe})
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
                     <option value="__BYE__">BYE (Passa il turno)</option>
                     <option value="__TBD__">Da definire</option>
                   </select>
@@ -674,11 +955,20 @@ export const TournamentBracketView: React.FC<TournamentBracketViewProps> = ({
                     className="w-full min-h-[40px] px-2.5 py-1.5 rounded-lg border border-zinc-300 bg-white text-xs font-semibold text-[#09090B]"
                   >
                     <option value="">Scegli squadra registrata...</option>
-                    {disciplineTeams.map((t) => (
+                    {matchingBracketTeams.map((t) => (
                       <option key={t.id} value={t.id}>
                         {t.nomeSquadra} ({t.classe})
                       </option>
                     ))}
+                    {otherDisciplineTeams.length > 0 && (
+                      <optgroup label="Altre squadre della disciplina">
+                        {otherDisciplineTeams.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.nomeSquadra} ({t.classe})
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
                     <option value="__BYE__">BYE (Passa il turno)</option>
                     <option value="__TBD__">Da definire</option>
                   </select>
@@ -925,21 +1215,56 @@ export const TournamentBracketView: React.FC<TournamentBracketViewProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-100">
-                <button
-                  type="button"
-                  onClick={() => setEditingNodeId(null)}
-                  className="min-h-[44px] px-4 py-2 rounded-xl border border-zinc-200 text-xs sm:text-sm font-semibold text-zinc-700 cursor-pointer"
-                >
-                  Annulla
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="min-h-[44px] px-5 py-2 rounded-xl bg-[#FF5500] hover:bg-[#FF7A00] disabled:opacity-50 text-white font-display font-bold text-xs sm:text-sm cursor-pointer"
-                >
-                  {saving ? 'Salvataggio...' : 'Salva Blocco in Tempo Reale'}
-                </button>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-100">
+                <div>
+                  {allowStaffDelete && (
+                    confirmDeleteNodeId === editingNodeId ? (
+                      <div className="inline-flex items-center gap-2 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => handleDeleteNode(editingNodeId)}
+                          className="text-xs font-display font-bold text-red-700 hover:underline cursor-pointer"
+                        >
+                          Conferma Elimina Blocco
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteNodeId(null)}
+                          className="text-xs font-semibold text-zinc-600 cursor-pointer"
+                        >
+                          Annulla
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteNodeId(editingNodeId)}
+                        className="min-h-[44px] px-3.5 py-2 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 text-xs font-display font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                        <span>Elimina Blocco</span>
+                      </button>
+                    )
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2 ml-auto">
+                  <button
+                    type="button"
+                    onClick={() => setEditingNodeId(null)}
+                    className="min-h-[44px] px-4 py-2 rounded-xl border border-zinc-200 text-xs sm:text-sm font-semibold text-zinc-700 cursor-pointer"
+                  >
+                    Annulla
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="min-h-[44px] px-5 py-2 rounded-xl bg-[#FF5500] hover:bg-[#FF7A00] disabled:opacity-50 text-white font-display font-bold text-xs sm:text-sm cursor-pointer"
+                  >
+                    {saving ? 'Salvataggio...' : 'Salva Blocco in Tempo Reale'}
+                  </button>
+                </div>
               </div>
             </form>
           </div>

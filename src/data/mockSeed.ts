@@ -10,7 +10,11 @@ import type {
   TabelloneTorneo,
   UserProfile,
 } from '../types';
-import { generateEliminationBracket } from '../utils/bracketUtils';
+import {
+  filterTeamsForBracket,
+  generateEliminationBracket,
+  PALLAVOLO_BRACKET_PRESETS,
+} from '../utils/bracketUtils';
 
 export const DEMO_USERS_SEED: UserProfile[] = [
   {
@@ -516,7 +520,7 @@ export const INITIAL_SQUADRE: SquadraTorneo[] = [
     giornoDefault: 1,
     oraInizioDefault: '11:15',
     oraFineDefault: '12:30',
-    campoDefault: 'Palestra Centrale',
+    campoDefault: 'Palestra Centrale Panetti',
     convocazioniGenerate: true,
     visibile: true,
     updatedBy: 'liseno.giulia@panettipitagora.edu.it',
@@ -531,7 +535,7 @@ export const INITIAL_SQUADRE: SquadraTorneo[] = [
     giornoDefault: 1,
     oraInizioDefault: '11:15',
     oraFineDefault: '12:30',
-    campoDefault: 'Palestra Centrale',
+    campoDefault: 'Palestra Centrale Panetti',
     convocazioniGenerate: true,
     visibile: true,
     updatedBy: 'liseno.giulia@panettipitagora.edu.it',
@@ -539,29 +543,89 @@ export const INITIAL_SQUADRE: SquadraTorneo[] = [
   {
     id: 'sq_volley_3',
     disciplina: 'Pallavolo',
-    nomeSquadra: 'Dream Team 5A',
+    nomeSquadra: 'Volley 1G Panetti',
+    classe: '1G',
+    capitano: 'Matilde Rinaldi',
+    membri: ['Gaia Fiore', 'Elena Pace', 'Sara Russo', 'Chiara Leone'],
+    giornoDefault: 1,
+    oraInizioDefault: '09:30',
+    oraFineDefault: '10:30',
+    campoDefault: 'Palestra Centrale Panetti',
+    convocazioniGenerate: true,
+    visibile: true,
+    updatedBy: 'diliso.danilo@panettipitagora.edu.it',
+  },
+  {
+    id: 'sq_volley_4',
+    disciplina: 'Pallavolo',
+    nomeSquadra: 'Biennio 3A Panetti',
+    classe: '3 ITIA_A',
+    capitano: 'Giada Greco',
+    membri: ['Aurora Serra', 'Noemi Villa', 'Sofia Gallo', 'Asia Romano'],
+    giornoDefault: 1,
+    oraInizioDefault: '09:30',
+    oraFineDefault: '10:30',
+    campoDefault: 'Palestra Centrale Panetti',
+    convocazioniGenerate: true,
+    visibile: true,
+    updatedBy: 'diliso.danilo@panettipitagora.edu.it',
+  },
+  {
+    id: 'sq_volley_5',
+    disciplina: 'Pallavolo',
+    nomeSquadra: 'Dream Team 5A Pitagora',
     classe: '5 ITCA_A',
     capitano: 'Camilla Rinaldi',
     membri: ['Aurora Pellegrini', 'Giorgia Orlando', 'Rebecca Cattaneo', 'Rebecca Bellini', 'Vittoria Monti'],
     giornoDefault: 2,
     oraInizioDefault: '11:30',
     oraFineDefault: '12:45',
-    campoDefault: 'Palestra Centrale',
+    campoDefault: 'Palestra Sede Pitagora',
     convocazioniGenerate: true,
     visibile: true,
     updatedBy: 'liseno.giulia@panettipitagora.edu.it',
   },
   {
-    id: 'sq_volley_4',
+    id: 'sq_volley_6',
     disciplina: 'Pallavolo',
-    nomeSquadra: 'Pantere 3B',
-    classe: '3 ITCA_B',
-    capitano: 'Emma Ferraro',
-    membri: ['Marta Gatti', 'Ilaria Pellegrino', 'Anna Bianco', 'Serena De Luca', 'Bianca Sorrentino'],
+    nomeSquadra: 'Chimica 4B Pitagora',
+    classe: '4 ITCA_B',
+    capitano: 'Ludovica Ferri',
+    membri: ['Valentina Testa', 'Viola Bruno', 'Martina De Rosa', 'Ginevra Moretti'],
     giornoDefault: 2,
     oraInizioDefault: '11:30',
     oraFineDefault: '12:45',
-    campoDefault: 'Palestra Centrale',
+    campoDefault: 'Palestra Sede Pitagora',
+    convocazioniGenerate: true,
+    visibile: true,
+    updatedBy: 'liseno.giulia@panettipitagora.edu.it',
+  },
+  {
+    id: 'sq_volley_7',
+    disciplina: 'Pallavolo',
+    nomeSquadra: 'Pitagora 1A',
+    classe: '1A',
+    capitano: 'Miriam Conti',
+    membri: ['Anna Esposito', 'Greta Riva', 'Giorgia Longo', 'Beatrice Parisi'],
+    giornoDefault: 1,
+    oraInizioDefault: '10:15',
+    oraFineDefault: '11:15',
+    campoDefault: 'Palestra Sede Pitagora',
+    convocazioniGenerate: true,
+    visibile: true,
+    updatedBy: 'liseno.giulia@panettipitagora.edu.it',
+  },
+  {
+    id: 'sq_volley_8',
+    disciplina: 'Pallavolo',
+    nomeSquadra: 'Pantere 3B Pitagora',
+    classe: '3 ITCA_B',
+    capitano: 'Emma Ferraro',
+    membri: ['Marta Gatti', 'Ilaria Pellegrino', 'Anna Bianco', 'Serena De Luca', 'Bianca Sorrentino'],
+    giornoDefault: 1,
+    oraInizioDefault: '10:15',
+    oraFineDefault: '11:15',
+    campoDefault: 'Palestra Sede Pitagora',
     convocazioniGenerate: true,
     visibile: true,
     updatedBy: 'liseno.giulia@panettipitagora.edu.it',
@@ -572,7 +636,10 @@ const calcioSeedBracket: TabelloneTorneo = {
   ...generateEliminationBracket(
     'Calcio',
     INITIAL_SQUADRE.filter((s) => s.disciplina === 'Calcio'),
-    { updatedBy: 'diliso.danilo@panettipitagora.edu.it' }
+    {
+      titolo: 'Tabellone Unico Calcio',
+      updatedBy: 'diliso.danilo@panettipitagora.edu.it',
+    }
   ),
   nodes: [
     {
@@ -623,62 +690,32 @@ const calcioSeedBracket: TabelloneTorneo = {
   ],
 };
 
-const volleySeedBracket: TabelloneTorneo = {
-  ...generateEliminationBracket(
-    'Pallavolo',
-    INITIAL_SQUADRE.filter((s) => s.disciplina === 'Pallavolo'),
-    { updatedBy: 'liseno.giulia@panettipitagora.edu.it' }
-  ),
-  nodes: [
-    {
-      id: 'r0_m0',
-      roundIndex: 0,
-      matchIndex: 0,
-      fase: 'Semifinale',
-      slotA: { teamId: 'sq_volley_1', squadraNome: 'Volley 4A', classe: '4 ITIA_A' },
-      slotB: { teamId: 'sq_volley_2', squadraNome: 'Schiacciatori 5C', classe: '5 ITIA_C' },
-      punteggioA: 1,
-      punteggioB: 1,
-      winnerSlot: '',
-      stato: 'live',
-      giorno: 1,
-      oraInizio: '11:15',
-      campo: 'Palestra Centrale',
-    },
-    {
-      id: 'r0_m1',
-      roundIndex: 0,
-      matchIndex: 1,
-      fase: 'Semifinale',
-      slotA: { teamId: 'sq_volley_3', squadraNome: 'Dream Team 5A', classe: '5 ITCA_A' },
-      slotB: { teamId: 'sq_volley_4', squadraNome: 'Pantere 3B', classe: '3 ITCA_B' },
-      punteggioA: 0,
-      punteggioB: 0,
-      winnerSlot: '',
-      stato: 'in_programma',
-      giorno: 2,
-      oraInizio: '11:30',
-      campo: 'Palestra Centrale',
-    },
-    {
-      id: 'r1_m0',
-      roundIndex: 1,
-      matchIndex: 0,
-      fase: 'Finale',
-      slotA: { squadraNome: 'Da definire', classe: '' },
-      slotB: { squadraNome: 'Da definire', classe: '' },
-      punteggioA: 0,
-      punteggioB: 0,
-      winnerSlot: '',
-      stato: 'in_programma',
-      giorno: 3,
-      oraInizio: '11:30',
-      campo: 'Palestra Centrale',
-    },
-  ],
-};
+const volleyDivisionBrackets: TabelloneTorneo[] = PALLAVOLO_BRACKET_PRESETS.map(
+  (preset) => {
+    const divisionTeams = filterTeamsForBracket(INITIAL_SQUADRE, 'Pallavolo', {
+      sede: preset.sede,
+      fascia: preset.fascia,
+    });
+    const bracket = generateEliminationBracket('Pallavolo', divisionTeams, {
+      id: preset.id,
+      titolo: preset.titolo,
+      sede: preset.sede,
+      fascia: preset.fascia,
+      updatedBy: 'liseno.giulia@panettipitagora.edu.it',
+    });
+    if (preset.id === 'pallavolo_panetti_4_5' && bracket.nodes[0]) {
+      bracket.nodes[0] = {
+        ...bracket.nodes[0],
+        punteggioA: 1,
+        punteggioB: 1,
+        stato: 'live',
+      };
+    }
+    return bracket;
+  }
+);
 
 export const INITIAL_TABELLONI: TabelloneTorneo[] = [
   calcioSeedBracket,
-  volleySeedBracket,
+  ...volleyDivisionBrackets,
 ];

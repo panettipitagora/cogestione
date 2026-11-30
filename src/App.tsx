@@ -30,6 +30,7 @@ import {
   deletePartitaDoc,
   deletePreRoleDoc,
   deleteSquadraDoc,
+  deleteTabelloneDoc,
   deleteUserProfileDoc,
   fetchPreRole,
   fetchUserProfile,
@@ -690,6 +691,14 @@ function AppShell() {
     await saveTabelloneDoc(bracket, options);
   };
 
+  const handleDeleteTabellone = async (id: string) => {
+    if (isDemoMode) {
+      setTabelloni((prev) => prev.filter((t) => t.id !== id));
+      return;
+    }
+    await deleteTabelloneDoc(id);
+  };
+
   const handleUpdateUser = async (
     uid: string,
     updates: Partial<Pick<UserProfile, 'sede' | 'classe' | 'role' | 'isStaff' | 'arbitroTornei' | 'displayName'>>
@@ -960,6 +969,7 @@ function AppShell() {
             onDeleteSquadra={handleDeleteSquadra}
             onSyncTeamCallups={handleSyncTeamCallups}
             onSaveTabellone={handleSaveTabellone}
+            onDeleteTabellone={handleDeleteTabellone}
             onSavePartita={handleSavePartita}
             onDeletePartita={handleDeletePartita}
             onUpdateUser={handleUpdateUser}

@@ -677,11 +677,17 @@ export async function saveTabelloneDoc(
 ): Promise<void> {
   const firestore = ensureDb();
   const ref = doc(firestore, 'tabelloni_tornei', item.id);
+  const safeTitolo = (item.titolo ?? '').trim().slice(0, 100);
+  const safeSede = item.sede ?? '';
+  const safeFascia = item.fascia ?? '';
   try {
     const existingSnap = await getDoc(ref);
     if (!existingSnap.exists()) {
       await setDoc(ref, {
         disciplina: item.disciplina,
+        titolo: safeTitolo,
+        sede: safeSede,
+        fascia: safeFascia,
         totalTeams: item.totalTeams,
         bracketSize: item.bracketSize,
         nodes: item.nodes.slice(0, 31),
@@ -692,6 +698,9 @@ export async function saveTabelloneDoc(
       });
     } else if (options?.isStructureReset) {
       await updateDoc(ref, {
+        titolo: safeTitolo,
+        sede: safeSede,
+        fascia: safeFascia,
         totalTeams: item.totalTeams,
         bracketSize: item.bracketSize,
         nodes: item.nodes.slice(0, 31),

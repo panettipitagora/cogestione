@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
   GitBranch,
+  Layers,
   Pencil,
   RefreshCw,
   Shuffle,
@@ -9,18 +10,30 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react';
-import { DISCIPLINE, GIORNI_EVENTO } from '../../data/schoolData';
+import {
+  DISCIPLINE,
+  GIORNI_EVENTO,
+  getSedeForClasse,
+} from '../../data/schoolData';
 import type {
   Disciplina,
+  FasciaClassi,
   GiornoEvento,
+  SedeIstituto,
   SquadraTorneo,
   TabelloneTorneo,
 } from '../../types';
 import {
+  buildBracketDocId,
+  buildDefaultBracketTitle,
   computeBracketSize,
   detectClassFromText,
+  filterTeamsForBracket,
   generateEliminationBracket,
+  getBracketDisplayTitle,
   getRoundLabel,
+  getTeamYearBand,
+  PALLAVOLO_BRACKET_PRESETS,
   parseTeamMembersInput,
 } from '../../utils/bracketUtils';
 import { groupClassesByYear } from '../../utils/tournamentUtils';
@@ -41,6 +54,7 @@ interface StaffTeamsTabProps {
     bracket: Omit<TabelloneTorneo, 'createdAt' | 'updatedAt'>,
     options?: { isStructureReset?: boolean }
   ) => Promise<void>;
+  onDeleteTabellone: (id: string) => Promise<void>;
 }
 
 export const StaffTeamsTab: React.FC<StaffTeamsTabProps> = ({
@@ -51,6 +65,7 @@ export const StaffTeamsTab: React.FC<StaffTeamsTabProps> = ({
   onDeleteSquadra,
   onSyncTeamCallups,
   onSaveTabellone,
+  onDeleteTabellone,
 }) => {
   const [selectedDisciplina, setSelectedDisciplina] = useState<Disciplina>('Calcio');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -69,6 +84,14 @@ export const StaffTeamsTab: React.FC<StaffTeamsTabProps> = ({
   const [generating, setGenerating] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
 
+  // Multi-bracket target configuration (supports Sede + Fascia Classi & multiple brackets per discipline)
+  const [bracketSede, setBracketSede] = useState<'' | SedeIstituto>('');
+  const [bracketFascia, setBracketFascia] = useState<FasciaClassi>('');
+  const [bracketTitle, setBracketTitle] = useState<string>('Tabellone Principale');
+  const [titleManuallyEdited, setTitleManuallyEdited] = useState(false);
+  const [activeBracketId, setActiveBracketId] = useState<string | null>(null);
+  const [confirmDeleteBracketId, setConfirmDeleteBracketId] = useState<string | null>(null);
+
   const yearGroups = useMemo(() => groupClassesByYear(), []);
 
   const disciplineTeams = useMemo(
@@ -77,6 +100,20 @@ export const StaffTeamsTab: React.FC<StaffTeamsTabProps> = ({
         .filter((s) => s.disciplina === selectedDisciplina)
         .sort((a, b) => a.nomeSquadra.localeCompare(b.nomeSquadra)),
     [squadre, selectedDisciplina]
+  );
+
+  const disciplineBrackets = useMemo(
+    () => tabelloni.filter((t) => t.disciplina === selectedDisciplina),
+    [tabelloni, selectedDisciplina]
+  );
+
+  const eligibleTeams = useMemo(
+    () =>
+      filterTeamsForBracket(squadre, selectedDisciplina, {
+        sede: bracketSede,
+        fascia: bracketFascia,
+      }),
+    [squadre, selectedDisciplina, bracketSede, bracketFascia]
   );
 
   const parsedMembers = useMemo(
@@ -90,13 +127,55 @@ export const StaffTeamsTab: React.FC<StaffTeamsTabProps> = ({
   }, [capitano, parsedMembers]);
 
   const bracketStats = useMemo(() => {
-    const count = disciplineTeams.length;
+    const count = eligibleTeams.length;
     const size = computeBracketSize(count);
     const totalRounds = Math.max(1, Math.log2(size));
     const startPhase = getRoundLabel(0, totalRounds);
     const byes = Math.max(0, size - count);
     return { count, size, startPhase, byes };
-  }, [disciplineTeams.length]);
+  }, [eligibleTeams.length]);
+
+  const selectDisciplinaWithDefaults = (d: Disciplina) => {
+    setSelectedDisciplina(d);
+    setFeedbackMsg(null);
+    setConfirmDeleteBracketId(null);
+    setTitleManuallyEdited(false);
+
+    if (d === 'Pallavolo') {
+      const firstPreset = PALLAVOLO_BRACKET_PRESETS[0];
+      setBracketSede(firstPreset.sede);
+      setBracketFascia(firstPreset.fascia);
+      setBracketTitle(firstPreset.titolo);
+      setActiveBracketId(firstPreset.id);
+    } else {
+      setBracketSede('');
+      setBracketFascia('');
+      setBracketTitle('Tabellone Principale');
+      setActiveBracketId(null);
+    }
+  };
+
+  const applyFilterChange = (
+    nextSede: '' | SedeIstituto,
+    nextFascia: FasciaClassi
+  ) => {
+    setBracketSede(nextSede);
+    setBracketFascia(nextFascia);
+    if (!titleManuallyEdited) {
+      setBracketTitle(
+        buildDefaultBracketTitle(selectedDisciplina, nextSede, nextFascia)
+      );
+    }
+    const matchingExisting = tabelloni.find(
+      (t) =>
+        t.disciplina === selectedDisciplina &&
+        (t.sede ?? '') === nextSede &&
+        (t.fascia ?? '') === nextFascia
+    );
+    if (matchingExisting) {
+      setActiveBracketId(matchingExisting.id);
+    }
+  };
 
   const resetForm = () => {
     setEditingId(null);
@@ -171,19 +250,32 @@ export const StaffTeamsTab: React.FC<StaffTeamsTabProps> = ({
   };
 
   const handleGenerateBracket = async (shuffle: boolean) => {
-    if (disciplineTeams.length === 0) return;
+    if (eligibleTeams.length === 0) return;
     setGenerating(true);
     setFeedbackMsg(null);
     try {
-      const bracket = generateEliminationBracket(selectedDisciplina, disciplineTeams, {
+      const cleanTitle =
+        bracketTitle.trim() ||
+        buildDefaultBracketTitle(selectedDisciplina, bracketSede, bracketFascia);
+      const targetId = buildBracketDocId(selectedDisciplina, {
+        sede: bracketSede,
+        fascia: bracketFascia,
+        titolo: cleanTitle,
+      });
+      const bracket = generateEliminationBracket(selectedDisciplina, eligibleTeams, {
+        id: targetId,
+        titolo: cleanTitle,
+        sede: bracketSede,
+        fascia: bracketFascia,
         shuffle,
         updatedBy: staffEmail,
       });
       await onSaveTabellone(bracket, { isStructureReset: true });
+      setActiveBracketId(bracket.id);
       setFeedbackMsg(
         shuffle
-          ? `Sorteggio casuale completato: tabellone ${selectedDisciplina} a ${bracket.bracketSize} (${bracketStats.startPhase}) pubblicato in tempo reale.`
-          : `Tabellone ${selectedDisciplina} a ${bracket.bracketSize} (${bracketStats.startPhase}) generato in ordine.`
+          ? `Sorteggio casuale completato: "${cleanTitle}" (${bracket.bracketSize} slot · ${bracketStats.startPhase}) pubblicato.`
+          : `Tabellone "${cleanTitle}" (${bracket.bracketSize} slot · ${bracketStats.startPhase}) generato in ordine.`
       );
     } finally {
       setGenerating(false);
@@ -197,29 +289,27 @@ export const StaffTeamsTab: React.FC<StaffTeamsTabProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div>
             <h2 className="font-display text-base sm:text-lg font-extrabold text-[#09090B]">
-              Squadre Iscritte &amp; Tabellone Eliminazione Diretta
+              Squadre Iscritte &amp; Tabelloni Eliminazione Diretta
             </h2>
             <p className="text-xs text-zinc-500">
-              Inserisci squadra, classe, capitano e membri per creare automaticamente le convocazioni e generare il tabellone a piramide.
+              Inserisci squadra, classe, capitano e membri per generare automaticamente le convocazioni e creare uno o più tabelloni divisi per sede e fascia classi.
             </p>
           </div>
           <span className="font-mono text-xs text-zinc-500 tabular-nums shrink-0">
-            {squadre.length} squadre totali
+            {squadre.length} squadre totali · {tabelloni.length} tabelloni
           </span>
         </div>
 
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
           {DISCIPLINE.map((d) => {
             const count = squadre.filter((s) => s.disciplina === d).length;
+            const bracketsCount = tabelloni.filter((t) => t.disciplina === d).length;
             const active = selectedDisciplina === d;
             return (
               <button
                 key={d}
                 type="button"
-                onClick={() => {
-                  setSelectedDisciplina(d);
-                  setFeedbackMsg(null);
-                }}
+                onClick={() => selectDisciplinaWithDefaults(d)}
                 className={`min-h-[42px] px-3.5 py-2 rounded-xl text-xs font-display font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-2 transition-colors cursor-pointer ${
                   active
                     ? 'bg-[#09090B] text-white'
@@ -232,7 +322,8 @@ export const StaffTeamsTab: React.FC<StaffTeamsTabProps> = ({
                     active ? 'text-[#FF7A00]' : 'text-zinc-500'
                   }`}
                 >
-                  {count}
+                  {count} sq
+                  {bracketsCount > 1 ? ` · ${bracketsCount} tab` : ''}
                 </span>
               </button>
             );
@@ -290,7 +381,8 @@ export const StaffTeamsTab: React.FC<StaffTeamsTabProps> = ({
               />
               {detectedClassBadge && (
                 <p className="text-[11px] font-semibold text-[#FF5500] mt-1">
-                  Classe rilevata automaticamente dal nome: {detectedClassBadge}
+                  Classe rilevata: {detectedClassBadge} ({getSedeForClasse(detectedClassBadge)} ·{' '}
+                  {getTeamYearBand(detectedClassBadge) === '1-3' ? '1ª-2ª-3ª' : '4ª-5ª'})
                 </p>
               )}
             </div>
@@ -477,9 +569,8 @@ export const StaffTeamsTab: React.FC<StaffTeamsTabProps> = ({
               </span>
             </h3>
             <span className="text-xs font-mono text-zinc-500 tabular-nums">
-              {bracketStats.size > 0
-                ? `Tabellone ${bracketStats.size} · ${bracketStats.startPhase}`
-                : '—'}
+              {disciplineBrackets.length}{' '}
+              {disciplineBrackets.length === 1 ? 'tabellone attivo' : 'tabelloni attivi'}
             </span>
           </div>
 
@@ -489,130 +580,328 @@ export const StaffTeamsTab: React.FC<StaffTeamsTabProps> = ({
             </div>
           ) : (
             <div className="divide-y divide-zinc-100">
-              {disciplineTeams.map((team) => (
-                <article
-                  key={team.id}
-                  className="py-3.5 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3"
-                >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-display font-extrabold text-sm text-[#09090B]">
-                        {team.nomeSquadra}
-                      </span>
-                      <span className="px-2 py-0.5 rounded bg-[#09090B] text-white font-mono text-[11px] font-bold">
-                        {team.classe}
-                      </span>
-                      <span className="text-xs font-mono text-zinc-500 tabular-nums">
-                        {1 + team.membri.length} giocatori
-                      </span>
+              {disciplineTeams.map((team) => {
+                const teamSede = getSedeForClasse(team.classe);
+                const teamBand = getTeamYearBand(team.classe);
+                return (
+                  <article
+                    key={team.id}
+                    className="py-3.5 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3"
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-display font-extrabold text-sm text-[#09090B]">
+                          {team.nomeSquadra}
+                        </span>
+                        <span className="px-2 py-0.5 rounded bg-[#09090B] text-white font-mono text-[11px] font-bold">
+                          {team.classe}
+                        </span>
+                        <span className="px-2 py-0.5 rounded bg-[#F8FAFC] border border-zinc-200 text-zinc-700 font-mono text-[11px] font-semibold">
+                          {teamSede} · {teamBand === '1-3' ? '1ª-3ª' : '4ª-5ª'}
+                        </span>
+                        <span className="text-xs font-mono text-zinc-500 tabular-nums">
+                          {1 + team.membri.length} giocatori
+                        </span>
+                      </div>
+
+                      <p className="text-xs text-zinc-700">
+                        <strong className="text-[#FF5500]">Capitano:</strong>{' '}
+                        {team.capitano}
+                        {team.membri.length > 0 && (
+                          <span className="text-zinc-500">
+                            {' '}
+                            · Membri: {team.membri.join(', ')}
+                          </span>
+                        )}
+                      </p>
+
+                      <p className="text-[11px] font-mono text-zinc-500 tabular-nums">
+                        Convocazioni: Giorno {team.giornoDefault} ·{' '}
+                        {team.oraInizioDefault}–{team.oraFineDefault} ·{' '}
+                        {team.campoDefault}
+                      </p>
                     </div>
 
-                    <p className="text-xs text-zinc-700">
-                      <strong className="text-[#FF5500]">Capitano:</strong>{' '}
-                      {team.capitano}
-                      {team.membri.length > 0 && (
-                        <span className="text-zinc-500">
-                          {' '}
-                          · Membri: {team.membri.join(', ')}
-                        </span>
-                      )}
-                    </p>
-
-                    <p className="text-[11px] font-mono text-zinc-500 tabular-nums">
-                      Convocazioni: Giorno {team.giornoDefault} ·{' '}
-                      {team.oraInizioDefault}–{team.oraFineDefault} ·{' '}
-                      {team.campoDefault}
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await onSyncTeamCallups(team);
-                        setFeedbackMsg(
-                          `Convocazioni sincronizzate per "${team.nomeSquadra}" (${team.classe}).`
-                        );
-                      }}
-                      title="Rigenera convocazioni per capitano e membri"
-                      className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-[#FFF7F2] border border-[#FF5500]/35 text-[#FF5500] hover:bg-[#FF5500] hover:text-white text-xs font-display font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      <span>Convoca</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleEditTeam(team)}
-                      aria-label={`Modifica squadra ${team.nomeSquadra}`}
-                      className="p-2 rounded-lg text-zinc-500 hover:text-[#09090B] hover:bg-zinc-100 cursor-pointer"
-                    >
-                      <Pencil className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteSquadra(team.id)}
-                      aria-label={`Elimina squadra ${team.nomeSquadra}`}
-                      className="p-2 rounded-lg text-zinc-500 hover:text-red-600 hover:bg-red-50 cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </article>
-              ))}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await onSyncTeamCallups(team);
+                          setFeedbackMsg(
+                            `Convocazioni sincronizzate per "${team.nomeSquadra}" (${team.classe}).`
+                          );
+                        }}
+                        title="Rigenera convocazioni per capitano e membri"
+                        className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-[#FFF7F2] border border-[#FF5500]/35 text-[#FF5500] hover:bg-[#FF5500] hover:text-white text-xs font-display font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>Convoca</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleEditTeam(team)}
+                        aria-label={`Modifica squadra ${team.nomeSquadra}`}
+                        className="p-2 rounded-lg text-zinc-500 hover:text-[#09090B] hover:bg-zinc-100 cursor-pointer"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteSquadra(team.id)}
+                        aria-label={`Elimina squadra ${team.nomeSquadra}`}
+                        className="p-2 rounded-lg text-zinc-500 hover:text-red-600 hover:bg-red-50 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           )}
         </section>
       </div>
 
-      {/* Automatic Pairing & Draw Generator Bar */}
-      <section className="bg-[#09090B] text-white rounded-2xl p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div className="space-y-1">
-          <div className="inline-flex items-center gap-2 text-xs font-display font-bold uppercase tracking-wider text-[#FF7A00]">
-            <GitBranch className="w-4 h-4" />
-            <span>Generazione Tabellone ad Eliminazione Diretta</span>
+      {/* Multi-Bracket Generator & Division Configurator (Staff Only) */}
+      <section className="bg-[#09090B] text-white rounded-2xl p-5 sm:p-6 space-y-5">
+        <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-2 text-xs font-display font-bold uppercase tracking-wider text-[#FF7A00]">
+              <GitBranch className="w-4 h-4" />
+              <span>Generatore Multi-Tabellone ad Eliminazione Diretta</span>
+            </div>
+            <p className="font-display text-base sm:text-lg font-extrabold">
+              {selectedDisciplina} · {bracketTitle || 'Tabellone Principale'}
+            </p>
+            <p className="text-xs text-zinc-300">
+              {bracketStats.count} squadre idonee → Tabellone a {bracketStats.size} ·{' '}
+              {bracketStats.startPhase} → Finale
+              {bracketStats.byes > 0 ? ` (${bracketStats.byes} BYE automatici)` : ''}. Solo lo Staff può creare o eliminare blocchi e tabelloni.
+            </p>
           </div>
-          <p className="font-display text-base sm:text-lg font-extrabold">
-            {bracketStats.count} squadre iscritte → Tabellone a {bracketStats.size} ·{' '}
-            {bracketStats.startPhase} → Finale
-            {bracketStats.byes > 0 ? ` (${bracketStats.byes} BYE automatici)` : ''}
-          </p>
-          <p className="text-xs text-zinc-300">
-            Dopo la generazione o il sorteggio, sia Staff che Arbitri possono cliccare su qualsiasi blocco del tabellone qui sotto per modificare chi gioca contro chi in tempo reale.
-          </p>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              disabled={generating || eligibleTeams.length === 0}
+              onClick={() => handleGenerateBracket(false)}
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-40 border border-white/20 text-white font-display font-bold text-xs sm:text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
+            >
+              <GitBranch className="w-4 h-4 text-[#FF7A00]" />
+              <span>Genera in Ordine</span>
+            </button>
+            <button
+              type="button"
+              disabled={generating || eligibleTeams.length === 0}
+              onClick={() => handleGenerateBracket(true)}
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#FF5500] hover:bg-[#FF7A00] disabled:opacity-40 text-white font-display font-extrabold text-xs sm:text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
+            >
+              <Shuffle className="w-4 h-4" />
+              <span>Sorteggio Casuale &amp; Genera</span>
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            disabled={generating || disciplineTeams.length === 0}
-            onClick={() => handleGenerateBracket(false)}
-            className="min-h-[44px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-40 border border-white/20 text-white font-display font-bold text-xs sm:text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
-          >
-            <GitBranch className="w-4 h-4 text-[#FF7A00]" />
-            <span>Genera in Ordine</span>
-          </button>
-          <button
-            type="button"
-            disabled={generating || disciplineTeams.length === 0}
-            onClick={() => handleGenerateBracket(true)}
-            className="min-h-[44px] px-4 py-2 rounded-xl bg-[#FF5500] hover:bg-[#FF7A00] disabled:opacity-40 text-white font-display font-extrabold text-xs sm:text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
-          >
-            <Shuffle className="w-4 h-4" />
-            <span>Sorteggio Casuale &amp; Genera</span>
-          </button>
+        {/* 1-Tap Pallavolo Division Presets (Panetti / Pitagora × 1ª-3ª vs 4ª-5ª) */}
+        {selectedDisciplina === 'Pallavolo' && (
+          <div className="space-y-2 pt-2 border-t border-white/10">
+            <p className="text-[11px] font-display font-bold uppercase tracking-wider text-zinc-400">
+              Divisioni Ufficiali Pallavolo (Sede + Classi)
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+              {PALLAVOLO_BRACKET_PRESETS.map((preset) => {
+                const isSelected =
+                  bracketSede === preset.sede && bracketFascia === preset.fascia;
+                const matchingCount = filterTeamsForBracket(squadre, 'Pallavolo', {
+                  sede: preset.sede,
+                  fascia: preset.fascia,
+                }).length;
+                const alreadyCreated = tabelloni.some((t) => t.id === preset.id);
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => {
+                      setBracketSede(preset.sede);
+                      setBracketFascia(preset.fascia);
+                      setBracketTitle(preset.titolo);
+                      setTitleManuallyEdited(false);
+                      if (alreadyCreated) {
+                        setActiveBracketId(preset.id);
+                      }
+                    }}
+                    className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#FF5500] border-[#FF5500] text-white'
+                        : 'bg-white/5 border-white/15 text-zinc-200 hover:border-[#FF7A00]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display text-xs font-extrabold">
+                        {preset.shortLabel}
+                      </span>
+                      <span className="font-mono text-[10px] opacity-85">
+                        {matchingCount} sq
+                      </span>
+                    </div>
+                    <p className="text-[11px] mt-0.5 opacity-80">
+                      {alreadyCreated ? 'Tabellone attivo' : 'Da generare'}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* General Division & Custom Sub-Bracket Builder for Any Discipline */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-white/10">
+          <div>
+            <label
+              htmlFor="bracket-sede-filter"
+              className="block text-[11px] font-display font-bold uppercase tracking-wider text-zinc-400 mb-1"
+            >
+              Filtro Sede
+            </label>
+            <select
+              id="bracket-sede-filter"
+              value={bracketSede}
+              onChange={(e) =>
+                applyFilterChange(e.target.value as '' | SedeIstituto, bracketFascia)
+              }
+              className="w-full min-h-[40px] px-3 py-1.5 rounded-lg bg-zinc-900 border border-white/20 text-xs font-semibold text-white"
+            >
+              <option value="">Tutte le sedi (Panetti + Pitagora)</option>
+              <option value="Panetti">Solo Sede Panetti</option>
+              <option value="Pitagora">Solo Sede Pitagora</option>
+            </select>
+          </div>
+
+          <div>
+            <label
+              htmlFor="bracket-fascia-filter"
+              className="block text-[11px] font-display font-bold uppercase tracking-wider text-zinc-400 mb-1"
+            >
+              Filtro Classi
+            </label>
+            <select
+              id="bracket-fascia-filter"
+              value={bracketFascia}
+              onChange={(e) =>
+                applyFilterChange(bracketSede, e.target.value as FasciaClassi)
+              }
+              className="w-full min-h-[40px] px-3 py-1.5 rounded-lg bg-zinc-900 border border-white/20 text-xs font-semibold text-white"
+            >
+              <option value="">Tutte le classi (1ª–5ª)</option>
+              <option value="1-3">Prime, Seconde e Terze (1ª · 2ª · 3ª)</option>
+              <option value="4-5">Quarte e Quinte (4ª · 5ª)</option>
+            </select>
+          </div>
+
+          <div>
+            <label
+              htmlFor="bracket-title-input"
+              className="block text-[11px] font-display font-bold uppercase tracking-wider text-zinc-400 mb-1"
+            >
+              Nome / Titolo Tabellone
+            </label>
+            <input
+              id="bracket-title-input"
+              type="text"
+              value={bracketTitle}
+              onChange={(e) => {
+                setBracketTitle(e.target.value);
+                setTitleManuallyEdited(true);
+              }}
+              placeholder="Es. Panetti · Prime, Seconde e Terze"
+              className="w-full min-h-[40px] px-3 py-1.5 rounded-lg bg-zinc-900 border border-white/20 text-xs font-semibold text-white placeholder:text-zinc-500"
+            />
+          </div>
         </div>
+
+        {/* Existing Brackets Quick Manager for Selected Discipline */}
+        {disciplineBrackets.length > 0 && (
+          <div className="pt-2 border-t border-white/10 space-y-2">
+            <div className="flex items-center gap-2 text-[11px] font-display font-bold uppercase tracking-wider text-zinc-400">
+              <Layers className="w-3.5 h-3.5 text-[#FF7A00]" />
+              <span>
+                Tabelloni Pubblicati {selectedDisciplina} ({disciplineBrackets.length})
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {disciplineBrackets.map((b) => {
+                const focused = activeBracketId === b.id;
+                const confirming = confirmDeleteBracketId === b.id;
+                return (
+                  <div
+                    key={b.id}
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs ${
+                      focused
+                        ? 'bg-white text-[#09090B] border-white'
+                        : 'bg-white/5 text-zinc-200 border-white/15'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setActiveBracketId(b.id)}
+                      className="font-display font-bold cursor-pointer"
+                    >
+                      {getBracketDisplayTitle(b)} ({b.nodes.length} bl.)
+                    </button>
+                    {confirming ? (
+                      <div className="inline-flex items-center gap-1 pl-1 border-l border-red-300">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await onDeleteTabellone(b.id);
+                            setConfirmDeleteBracketId(null);
+                            if (activeBracketId === b.id) setActiveBracketId(null);
+                          }}
+                          className="text-[11px] font-bold text-red-600 cursor-pointer"
+                        >
+                          Conferma
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteBracketId(null)}
+                          className="text-[11px] text-zinc-500 cursor-pointer"
+                        >
+                          No
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteBracketId(b.id)}
+                        aria-label={`Elimina intero tabellone ${getBracketDisplayTitle(b)}`}
+                        title="Elimina intero tabellone"
+                        className="p-0.5 rounded text-zinc-400 hover:text-red-500 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </section>
 
-      {/* Interactive Pyramid Bracket Preview & Direct Draw Editor */}
+      {/* Interactive Pyramid Bracket Preview & Staff-Only Block Delete */}
       <TournamentBracketView
         tabelloni={tabelloni}
         squadre={squadre}
         canEditForDiscipline={() => true}
         canResetBracket
+        canDeleteBlocks
         userEmail={staffEmail}
         onSaveTabellone={onSaveTabellone}
+        onDeleteTabellone={onDeleteTabellone}
         initialDisciplina={selectedDisciplina}
         allowedDisciplines={[selectedDisciplina]}
+        controlledBracketId={activeBracketId}
+        onSelectBracketId={setActiveBracketId}
       />
     </div>
   );

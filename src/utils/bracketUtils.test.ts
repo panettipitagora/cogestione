@@ -1,21 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildBracketDocId,
   buildTeamCallups,
   computeBracketSize,
   detectClassFromText,
+  filterTeamsForBracket,
   generateEliminationBracket,
   getBracketDocId,
   getRoundLabel,
+  getTeamYearBand,
   parseTeamMembersInput,
+  removeBracketNode,
   updateBracketNode,
 } from './bracketUtils.ts';
 import type { SquadraTorneo } from '../types.ts';
 
-function makeTeam(id: string, nome: string, classe: string): SquadraTorneo {
+function makeTeam(
+  id: string,
+  nome: string,
+  classe: string,
+  disciplina: SquadraTorneo['disciplina'] = 'Calcio'
+): SquadraTorneo {
   return {
     id,
-    disciplina: 'Calcio',
+    disciplina,
     nomeSquadra: nome,
     classe,
     capitano: `Capitano ${nome}`,
@@ -143,4 +152,88 @@ test('updateBracketNode allows editing matchup teams after draw and auto-advance
   const finale = bracket.nodes.find((n) => n.roundIndex === 1 && n.matchIndex === 0)!;
   assert.equal(finale.slotA.squadraNome, 'Alpha');
   assert.equal(finale.slotA.classe, '4 ITIA_A');
+});
+
+test('Pallavolo teams partition cleanly across Panetti/Pitagora and 1-3 vs 4-5 year bands', () => {
+  assert.equal(getTeamYearBand('1G'), '1-3');
+  assert.equal(getTeamYearBand('2B'), '1-3');
+  assert.equal(getTeamYearBand('3 ITCA_A'), '1-3');
+  assert.equal(getTeamYearBand('4 ITIA_A'), '4-5');
+  assert.equal(getTeamYearBand('5 ITCA_B'), '4-5');
+
+  const volleyTeams = [
+    makeTeam('p1', 'Panetti 1G', '1G', 'Pallavolo'),
+    makeTeam('p2', 'Panetti 3A', '3 ITIA_A', 'Pallavolo'),
+    makeTeam('p3', 'Panetti 4A', '4 ITIA_A', 'Pallavolo'),
+    makeTeam('p4', 'Panetti 5C', '5 ITIA_C', 'Pallavolo'),
+    makeTeam('q1', 'Pitagora 1A', '1A', 'Pallavolo'),
+    makeTeam('q2', 'Pitagora 3B', '3 ITCA_B', 'Pallavolo'),
+    makeTeam('q3', 'Pitagora 4A', '4 ITCA_A', 'Pallavolo'),
+    makeTeam('q4', 'Pitagora 5A', '5 ITCA_A', 'Pallavolo'),
+  ];
+
+  assert.deepEqual(
+    filterTeamsForBracket(volleyTeams, 'Pallavolo', { sede: 'Panetti', fascia: '1-3' }).map((t) => t.id),
+    ['p1', 'p2']
+  );
+  assert.deepEqual(
+    filterTeamsForBracket(volleyTeams, 'Pallavolo', { sede: 'Panetti', fascia: '4-5' }).map((t) => t.id),
+    ['p3', 'p4']
+  );
+  assert.deepEqual(
+    filterTeamsForBracket(volleyTeams, 'Pallavolo', { sede: 'Pitagora', fascia: '1-3' }).map((t) => t.id),
+    ['q1', 'q2']
+  );
+  assert.deepEqual(
+    filterTeamsForBracket(volleyTeams, 'Pallavolo', { sede: 'Pitagora', fascia: '4-5' }).map((t) => t.id),
+    ['q3', 'q4']
+  );
+
+  assert.equal(
+    buildBracketDocId('Pallavolo', { sede: 'Panetti', fascia: '1-3' }),
+    'pallavolo_panetti_1_3'
+  );
+  assert.equal(
+    buildBracketDocId('Pallavolo', { sede: 'Pitagora', fascia: '4-5' }),
+    'pallavolo_pitagora_4_5'
+  );
+  assert.equal(
+    buildBracketDocId('Calcio', { titolo: 'Coppa Triennio Extra' }),
+    'calcio_coppa_triennio_extra'
+  );
+});
+
+test('removeBracketNode removes individual block, clears stale downstream winner, and returns null when empty', () => {
+  const teams = [
+    makeTeam('t1', 'Alpha', '4 ITIA_A'),
+    makeTeam('t2', 'Beta', '4 ITIA_B'),
+    makeTeam('t3', 'Gamma', '5 ITCM'),
+    makeTeam('t4', 'Delta', '3 ITIA_A'),
+  ];
+
+  let bracket = generateEliminationBracket('Calcio', teams);
+  bracket = updateBracketNode(
+    bracket,
+    'r0_m0',
+    { punteggioA: 2, punteggioB: 0, winnerSlot: 'A', stato: 'conclusa' },
+    'diliso.danilo@panettipitagora.edu.it'
+  );
+
+  const afterRemove = removeBracketNode(
+    bracket,
+    'r0_m0',
+    'diliso.danilo@panettipitagora.edu.it'
+  );
+  assert.ok(afterRemove);
+  assert.equal(afterRemove.nodes.length, 2);
+  assert.equal(afterRemove.nodes.some((n) => n.id === 'r0_m0'), false);
+
+  const finale = afterRemove.nodes.find((n) => n.id === 'r1_m0')!;
+  assert.equal(finale.slotA.squadraNome, 'Da definire');
+
+  // Removing remaining two nodes yields null so caller deletes the bracket document
+  const afterSecond = removeBracketNode(afterRemove, 'r0_m1', 'staff');
+  assert.ok(afterSecond);
+  const afterLast = removeBracketNode(afterSecond, 'r1_m0', 'staff');
+  assert.equal(afterLast, null);
 });

@@ -56,6 +56,7 @@ interface StaffDashboardProps {
   onDeleteSquadra: (id: string) => Promise<void>;
   onSyncTeamCallups: (team: SquadraTorneo) => Promise<void>;
   onSaveTabellone: (bracket: Omit<TabelloneTorneo, 'createdAt' | 'updatedAt'>, options?: { isStructureReset?: boolean }) => Promise<void>;
+  onDeleteTabellone: (id: string) => Promise<void>;
   onSavePartita: (item: Omit<PartitaTorneo, 'createdAt' | 'updatedAt'>, isNew: boolean) => Promise<void>;
   onDeletePartita: (id: string) => Promise<void>;
   onUpdateUser: (uid: string, updates: Partial<Pick<UserProfile, 'sede' | 'classe' | 'role' | 'isStaff' | 'arbitroTornei' | 'displayName'>>) => Promise<void>;
@@ -151,6 +152,7 @@ export const StaffDashboard: React.FC<StaffDashboardProps> = (props) => {
           onDeleteSquadra={props.onDeleteSquadra}
           onSyncTeamCallups={props.onSyncTeamCallups}
           onSaveTabellone={props.onSaveTabellone}
+          onDeleteTabellone={props.onDeleteTabellone}
         />
       )}
 

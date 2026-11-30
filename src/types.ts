@@ -165,9 +165,14 @@ export interface BracketMatchNode {
   campo?: string;
 }
 
+export type FasciaClassi = '' | '1-3' | '4-5';
+
 export interface TabelloneTorneo {
   id: string;
   disciplina: Disciplina;
+  titolo?: string;
+  sede?: '' | SedeIstituto;
+  fascia?: FasciaClassi;
   totalTeams: number;
   bracketSize: number;
   nodes: BracketMatchNode[];

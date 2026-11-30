@@ -1,9 +1,11 @@
-import { CLASSI_ISTITUTO } from '../data/schoolData';
+import { CLASSI_ISTITUTO, getSedeForClasse } from '../data/schoolData';
 import type {
   BracketMatchNode,
   BracketSlot,
   ConvocazioneTorneo,
   Disciplina,
+  FasciaClassi,
+  SedeIstituto,
   SquadraTorneo,
   TabelloneTorneo,
 } from '../types';
@@ -16,8 +18,147 @@ const DISCIPLINA_DOC_ID_MAP: Record<Disciplina, string> = {
   Olimpiadi: 'olimpiadi',
 };
 
+export interface BracketDivisionPreset {
+  id: string;
+  titolo: string;
+  sede: '' | SedeIstituto;
+  fascia: FasciaClassi;
+  shortLabel: string;
+}
+
+export const PALLAVOLO_BRACKET_PRESETS: BracketDivisionPreset[] = [
+  {
+    id: 'pallavolo_panetti_1_3',
+    titolo: 'Panetti · Prime, Seconde e Terze',
+    sede: 'Panetti',
+    fascia: '1-3',
+    shortLabel: 'Panetti · 1ª-2ª-3ª',
+  },
+  {
+    id: 'pallavolo_panetti_4_5',
+    titolo: 'Panetti · Quarte e Quinte',
+    sede: 'Panetti',
+    fascia: '4-5',
+    shortLabel: 'Panetti · 4ª-5ª',
+  },
+  {
+    id: 'pallavolo_pitagora_1_3',
+    titolo: 'Pitagora · Prime, Seconde e Terze',
+    sede: 'Pitagora',
+    fascia: '1-3',
+    shortLabel: 'Pitagora · 1ª-2ª-3ª',
+  },
+  {
+    id: 'pallavolo_pitagora_4_5',
+    titolo: 'Pitagora · Quarte e Quinte',
+    sede: 'Pitagora',
+    fascia: '4-5',
+    shortLabel: 'Pitagora · 4ª-5ª',
+  },
+];
+
 export function getBracketDocId(disciplina: Disciplina): string {
   return DISCIPLINA_DOC_ID_MAP[disciplina] ?? 'calcio';
+}
+
+export function sanitizeBracketId(rawId: string): string {
+  const cleaned = rawId
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 100);
+  return cleaned || `tab_${Date.now()}`;
+}
+
+export function getTeamYearBand(classe: string): '1-3' | '4-5' {
+  const yearDigit = Number.parseInt(classe.trim().charAt(0), 10);
+  if (!Number.isNaN(yearDigit) && yearDigit >= 4) {
+    return '4-5';
+  }
+  return '1-3';
+}
+
+export function getFasciaLabel(fascia?: FasciaClassi): string {
+  if (fascia === '1-3') return 'Prime, Seconde e Terze';
+  if (fascia === '4-5') return 'Quarte e Quinte';
+  return 'Tutte le classi';
+}
+
+export function buildDefaultBracketTitle(
+  _disciplina: Disciplina,
+  sede?: '' | SedeIstituto,
+  fascia?: FasciaClassi
+): string {
+  const parts: string[] = [];
+  if (sede) parts.push(sede);
+  if (fascia === '1-3') parts.push('Prime, Seconde e Terze');
+  else if (fascia === '4-5') parts.push('Quarte e Quinte');
+  return parts.length > 0 ? parts.join(' · ') : 'Tabellone Principale';
+}
+
+export function getBracketDisplayTitle(
+  bracket: Pick<TabelloneTorneo, 'disciplina' | 'titolo' | 'sede' | 'fascia'>
+): string {
+  if (bracket.titolo && bracket.titolo.trim().length > 0) {
+    return bracket.titolo.trim();
+  }
+  return buildDefaultBracketTitle(bracket.disciplina, bracket.sede, bracket.fascia);
+}
+
+export function buildBracketDocId(
+  disciplina: Disciplina,
+  options?: {
+    sede?: '' | SedeIstituto;
+    fascia?: FasciaClassi;
+    titolo?: string;
+    customId?: string;
+  }
+): string {
+  if (options?.customId) {
+    return sanitizeBracketId(options.customId);
+  }
+  const base = getBracketDocId(disciplina);
+  const sede = options?.sede ?? '';
+  const fascia = options?.fascia ?? '';
+  if (!sede && !fascia && !options?.titolo?.trim()) {
+    return base;
+  }
+  const suffixParts: string[] = [];
+  if (sede) suffixParts.push(sede.toLowerCase());
+  if (fascia) suffixParts.push(fascia.replace('-', '_'));
+  const defaultTitle = buildDefaultBracketTitle(disciplina, sede, fascia);
+  const customTitle = options?.titolo?.trim();
+  if (
+    customTitle &&
+    customTitle.toLowerCase() !== defaultTitle.toLowerCase() &&
+    customTitle.toLowerCase() !== 'tabellone principale'
+  ) {
+    const titleSlug = customTitle
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 48);
+    if (titleSlug) {
+      suffixParts.push(titleSlug);
+    }
+  }
+  return suffixParts.length > 0
+    ? sanitizeBracketId(`${base}_${suffixParts.join('_')}`)
+    : base;
+}
+
+export function filterTeamsForBracket(
+  teams: SquadraTorneo[],
+  disciplina: Disciplina,
+  filter?: { sede?: '' | SedeIstituto; fascia?: FasciaClassi }
+): SquadraTorneo[] {
+  return teams.filter((team) => {
+    if (team.disciplina !== disciplina) return false;
+    if (filter?.sede && getSedeForClasse(team.classe) !== filter.sede) return false;
+    if (filter?.fascia && getTeamYearBand(team.classe) !== filter.fascia) return false;
+    return true;
+  });
 }
 
 function normalizeToken(value: string): string {
@@ -236,14 +377,21 @@ export function propagateBracketWinners(
 }
 
 /**
- * Generates a paired single-elimination bracket from the registered teams of a discipline.
+ * Generates a paired single-elimination bracket from the registered teams of a discipline/division.
  * Distributes teams across Round 0 pairs first so there is never a BYE-vs-BYE matchup,
  * and automatically advances teams paired with a BYE into Round 1.
  */
 export function generateEliminationBracket(
   disciplina: Disciplina,
   teams: SquadraTorneo[],
-  options?: { shuffle?: boolean; updatedBy?: string }
+  options?: {
+    shuffle?: boolean;
+    updatedBy?: string;
+    id?: string;
+    titolo?: string;
+    sede?: '' | SedeIstituto;
+    fascia?: FasciaClassi;
+  }
 ): TabelloneTorneo {
   const orderedTeams = options?.shuffle ? shuffleArray(teams) : [...teams];
   const cappedTeams = orderedTeams.slice(0, 32);
@@ -307,10 +455,23 @@ export function generateEliminationBracket(
   }
 
   const propagated = propagateBracketWinners(nodes, totalRounds);
+  const sede = options?.sede ?? '';
+  const fascia = options?.fascia ?? '';
+  const titolo =
+    options?.titolo?.trim() || buildDefaultBracketTitle(disciplina, sede, fascia);
+  const id = buildBracketDocId(disciplina, {
+    sede,
+    fascia,
+    titolo: options?.titolo,
+    customId: options?.id,
+  });
 
   return {
-    id: getBracketDocId(disciplina),
+    id,
     disciplina,
+    titolo: titolo.slice(0, 100),
+    sede,
+    fascia,
     totalTeams,
     bracketSize,
     nodes: propagated,
@@ -352,6 +513,59 @@ export function updateBracketNode(
   return {
     ...bracket,
     nodes: propagateBracketWinners(nextNodes, totalRounds),
+    updatedBy,
+  };
+}
+
+/**
+ * Removes a single match block from the bracket (Staff-only action).
+ * Clears any downstream slot that had been auto-populated by the deleted block's winner,
+ * and returns null if zero nodes remain (so the entire bracket document can be deleted).
+ */
+export function removeBracketNode(
+  bracket: TabelloneTorneo,
+  nodeId: string,
+  updatedBy: string
+): TabelloneTorneo | null {
+  const target = bracket.nodes.find((n) => n.id === nodeId);
+  if (!target) return bracket;
+
+  const remaining = bracket.nodes
+    .filter((n) => n.id !== nodeId)
+    .map((n) => ({
+      ...n,
+      slotA: { ...n.slotA },
+      slotB: { ...n.slotB },
+    }));
+
+  if (remaining.length === 0) {
+    return null;
+  }
+
+  // Clear downstream slot if the removed node had advanced a winner
+  if (target.winnerSlot === 'A' || target.winnerSlot === 'B') {
+    const advancedSlot = target.winnerSlot === 'A' ? target.slotA : target.slotB;
+    const nextNode = remaining.find(
+      (n) =>
+        n.roundIndex === target.roundIndex + 1 &&
+        n.matchIndex === Math.floor(target.matchIndex / 2)
+    );
+    if (nextNode) {
+      const targetSide = target.matchIndex % 2 === 0 ? 'slotA' : 'slotB';
+      const clearedSide = targetSide === 'slotA' ? 'A' : 'B';
+      if (nextNode[targetSide].squadraNome === advancedSlot.squadraNome) {
+        nextNode[targetSide] = emptyTbdSlot();
+        if (nextNode.winnerSlot === clearedSide) {
+          nextNode.winnerSlot = '';
+        }
+      }
+    }
+  }
+
+  const totalRounds = Math.max(1, Math.log2(bracket.bracketSize));
+  return {
+    ...bracket,
+    nodes: propagateBracketWinners(remaining, totalRounds),
     updatedBy,
   };
 }
