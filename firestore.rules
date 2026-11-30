@@ -195,6 +195,40 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidSquadraTorneo(data) {
+      return data.keys().hasAll(['disciplina', 'nomeSquadra', 'classe', 'capitano', 'membri', 'giornoDefault', 'oraInizioDefault', 'oraFineDefault', 'campoDefault', 'visibile', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['disciplina', 'nomeSquadra', 'classe', 'capitano', 'membri', 'giornoDefault', 'oraInizioDefault', 'oraFineDefault', 'campoDefault', 'convocazioniGenerate', 'visibile', 'updatedBy', 'createdAt', 'updatedAt'])
+        && isValidDisciplina(data.disciplina)
+        && data.nomeSquadra is string && data.nomeSquadra.size() >= 1 && data.nomeSquadra.size() <= 80
+        && data.classe is string && data.classe.size() >= 2 && data.classe.size() <= 20
+        && data.capitano is string && data.capitano.size() >= 2 && data.capitano.size() <= 120
+        && data.membri is list && data.membri.size() <= 25
+        && (data.membri.size() == 0 || (data.membri[0] is string && data.membri[0].size() <= 120))
+        && data.giornoDefault in [1, 2, 3]
+        && isValidTimeStr(data.oraInizioDefault)
+        && isValidTimeStr(data.oraFineDefault)
+        && data.campoDefault is string && data.campoDefault.size() >= 1 && data.campoDefault.size() <= 100
+        && (!('convocazioniGenerate' in data) || data.convocazioniGenerate is bool)
+        && data.visibile is bool
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 160
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTabelloneTorneo(data) {
+      return data.keys().hasAll(['disciplina', 'totalTeams', 'bracketSize', 'nodes', 'visibile', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['disciplina', 'totalTeams', 'bracketSize', 'nodes', 'visibile', 'updatedBy', 'createdAt', 'updatedAt'])
+        && isValidDisciplina(data.disciplina)
+        && data.totalTeams is int && data.totalTeams >= 0 && data.totalTeams <= 64
+        && data.bracketSize is int && data.bracketSize in [2, 4, 8, 16, 32]
+        && data.nodes is list && data.nodes.size() >= 1 && data.nodes.size() <= 31
+        && data.nodes[0] is map
+        && data.visibile is bool
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 160
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidImpostazioni(data) {
       return data.keys().hasAll(['bannerAttivo', 'bannerTitolo', 'bannerTesto', 'bannerLivello', 'regolamentoPdfUrl', 'updatedBy', 'updatedAt'])
         && data.keys().hasOnly(['bannerAttivo', 'bannerTitolo', 'bannerTesto', 'bannerLivello', 'regolamentoPdfUrl', 'giornoEvento', 'cineforumDriveUrl', 'demoAbilitate', 'updatedBy', 'updatedAt'])
@@ -335,6 +369,45 @@ service cloud.firestore {
           )
         );
       allow delete: if isValidId(matchId) && (isStaff() || isRefereeFor(existing().disciplina));
+    }
+
+    match /squadre_tornei/{teamId} {
+      allow get: if isValidId(teamId) && (resource.data.visibile == true || isStaff());
+      allow list: if resource.data.visibile == true;
+      allow create: if isValidId(teamId)
+        && isStaff()
+        && isValidSquadraTorneo(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(teamId)
+        && isStaff()
+        && isValidSquadraTorneo(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(teamId) && isStaff();
+    }
+
+    match /tabelloni_tornei/{bracketId} {
+      allow get: if isValidId(bracketId) && (resource.data.visibile == true || isStaff());
+      allow list: if resource.data.visibile == true;
+      allow create: if isValidId(bracketId)
+        && isValidTabelloneTorneo(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isStaff() || isRefereeFor(incoming().disciplina));
+      allow update: if isValidId(bracketId)
+        && isValidTabelloneTorneo(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isStaff()
+          || (
+            isRefereeFor(existing().disciplina)
+            && incoming().disciplina == existing().disciplina
+            && incoming().diff(existing()).affectedKeys().hasOnly(['nodes', 'updatedBy', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(bracketId) && isStaff();
     }
 
     match /impostazioni/{settingId} {

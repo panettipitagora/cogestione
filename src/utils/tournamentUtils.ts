@@ -207,7 +207,8 @@ export interface SuggestedTeamOption {
 export function extractSuggestedTeams(
   disciplina: Disciplina,
   partite: PartitaTorneo[],
-  convocazioni: ConvocazioneTorneo[] = []
+  convocazioni: ConvocazioneTorneo[] = [],
+  squadre: { disciplina: Disciplina; nomeSquadra: string; classe: string }[] = []
 ): SuggestedTeamOption[] {
   const map = new Map<string, SuggestedTeamOption>();
 
@@ -220,6 +221,12 @@ export function extractSuggestedTeams(
       map.set(key, { squadraNome: name, classe: cls });
     }
   };
+
+  for (const s of squadre) {
+    if (s.disciplina === disciplina) {
+      register(s.nomeSquadra, s.classe);
+    }
+  }
 
   for (const c of convocazioni) {
     if (c.disciplina === disciplina) {

@@ -9,6 +9,8 @@ import {
   INITIAL_PARTITE,
   INITIAL_PRE_ROLES,
   INITIAL_SEGNALAZIONI,
+  INITIAL_SQUADRE,
+  INITIAL_TABELLONI,
 } from './data/mockSeed';
 import {
   auth,
@@ -27,6 +29,7 @@ import {
   deleteDocenteDoc,
   deletePartitaDoc,
   deletePreRoleDoc,
+  deleteSquadraDoc,
   deleteUserProfileDoc,
   fetchPreRole,
   fetchUserProfile,
@@ -36,6 +39,8 @@ import {
   saveDocenteDoc,
   saveImpostazioniDoc,
   savePartitaDoc,
+  saveSquadraDoc,
+  saveTabelloneDoc,
   staffUpdateUserDoc,
   submitTeacherReportDoc,
   subscribeEventData,
@@ -57,9 +62,12 @@ import type {
   PreRole,
   SedeIstituto,
   SegnalazioneDocente,
+  SquadraTorneo,
   StatoEvento,
+  TabelloneTorneo,
   UserProfile,
 } from './types';
+import { buildTeamCallups } from './utils/bracketUtils';
 import {
   buildDefaultDocentiRecords,
   isValidSchoolEmail,
@@ -116,6 +124,8 @@ function AppShell() {
   const [attivita, setAttivita] = useState<AttivitaClasse[]>(INITIAL_ATTIVITA_CLASSI);
   const [convocazioni, setConvocazioni] = useState<ConvocazioneTorneo[]>(INITIAL_CONVOCAZIONI);
   const [partite, setPartite] = useState<PartitaTorneo[]>(INITIAL_PARTITE);
+  const [squadre, setSquadre] = useState<SquadraTorneo[]>(INITIAL_SQUADRE);
+  const [tabelloni, setTabelloni] = useState<TabelloneTorneo[]>(INITIAL_TABELLONI);
   const [impostazioni, setImpostazioni] = useState<ImpostazioniEvento>(INITIAL_IMPOSTAZIONI);
   const [docenti, setDocenti] = useState<DocenteRecord[]>(() => buildDefaultDocentiRecords());
 
@@ -285,6 +295,8 @@ function AppShell() {
         onAttivita: setAttivita,
         onConvocazioni: setConvocazioni,
         onPartite: setPartite,
+        onSquadre: setSquadre,
+        onTabelloni: setTabelloni,
         onImpostazioni: (settings) => {
           if (!hasUrlStateOverride) {
             setImpostazioni(settings);
@@ -384,6 +396,8 @@ function AppShell() {
       onAttivita: setAttivita,
       onConvocazioni: setConvocazioni,
       onPartite: setPartite,
+      onSquadre: setSquadre,
+      onTabelloni: setTabelloni,
       onImpostazioni: setImpostazioni,
       onDocenti: setDocenti,
     });
@@ -597,6 +611,85 @@ function AppShell() {
     await deletePartitaDoc(id);
   };
 
+  const handleSyncTeamCallups = async (team: SquadraTorneo) => {
+    const prefix = `conv_team_${team.id}_`;
+    const generated = buildTeamCallups(
+      team,
+      currentUser?.email ?? team.updatedBy ?? 'Staff Lista 1 EN-CORE'
+    );
+
+    if (isDemoMode) {
+      setConvocazioni((prev) => [
+        ...prev.filter((c) => !c.id.startsWith(prefix)),
+        ...generated,
+      ]);
+      return;
+    }
+
+    const existingTeamCallups = convocazioni.filter((c) => c.id.startsWith(prefix));
+    const existingIds = new Set(existingTeamCallups.map((c) => c.id));
+    const desiredIds = new Set(generated.map((c) => c.id));
+
+    await Promise.all([
+      ...generated.map((callup) =>
+        saveConvocazioneDoc(callup, !existingIds.has(callup.id))
+      ),
+      ...existingTeamCallups
+        .filter((old) => !desiredIds.has(old.id))
+        .map((old) => deleteConvocazioneDoc(old.id)),
+    ]);
+  };
+
+  const handleSaveSquadra = async (
+    item: Omit<SquadraTorneo, 'createdAt' | 'updatedAt'>,
+    isNew: boolean,
+    syncCallups: boolean
+  ) => {
+    if (isDemoMode) {
+      setSquadre((prev) =>
+        isNew ? [...prev, item] : prev.map((s) => (s.id === item.id ? item : s))
+      );
+      if (syncCallups) {
+        await handleSyncTeamCallups(item);
+      }
+      return;
+    }
+    await saveSquadraDoc(item, isNew);
+    if (syncCallups) {
+      await handleSyncTeamCallups(item);
+    }
+  };
+
+  const handleDeleteSquadra = async (id: string) => {
+    const prefix = `conv_team_${id}_`;
+    if (isDemoMode) {
+      setSquadre((prev) => prev.filter((s) => s.id !== id));
+      setConvocazioni((prev) => prev.filter((c) => !c.id.startsWith(prefix)));
+      return;
+    }
+    const relatedCallups = convocazioni.filter((c) => c.id.startsWith(prefix));
+    await Promise.all([
+      deleteSquadraDoc(id),
+      ...relatedCallups.map((c) => deleteConvocazioneDoc(c.id)),
+    ]);
+  };
+
+  const handleSaveTabellone = async (
+    bracket: Omit<TabelloneTorneo, 'createdAt' | 'updatedAt'>,
+    options?: { isStructureReset?: boolean }
+  ) => {
+    if (isDemoMode) {
+      setTabelloni((prev) => {
+        const exists = prev.some((t) => t.id === bracket.id);
+        return exists
+          ? prev.map((t) => (t.id === bracket.id ? bracket : t))
+          : [...prev, bracket];
+      });
+      return;
+    }
+    await saveTabelloneDoc(bracket, options);
+  };
+
   const handleUpdateUser = async (
     uid: string,
     updates: Partial<Pick<UserProfile, 'sede' | 'classe' | 'role' | 'isStaff' | 'arbitroTornei' | 'displayName'>>
@@ -758,6 +851,8 @@ function AppShell() {
         attivita={attivita}
         convocazioni={convocazioni}
         partite={partite}
+        squadre={squadre}
+        tabelloni={tabelloni}
         onSelectLimClass={handleSelectLimClass}
         onSelectLimLab={handleSelectLimLab}
       />
@@ -849,6 +944,8 @@ function AppShell() {
             attivita={attivita}
             convocazioni={convocazioni}
             partite={partite}
+            squadre={squadre}
+            tabelloni={tabelloni}
             users={usersList}
             preRoles={preRoles}
             docenti={docenti}
@@ -859,6 +956,10 @@ function AppShell() {
             onDeleteAttivita={handleDeleteAttivita}
             onSaveConvocazione={handleSaveConvocazione}
             onDeleteConvocazione={handleDeleteConvocazione}
+            onSaveSquadra={handleSaveSquadra}
+            onDeleteSquadra={handleDeleteSquadra}
+            onSyncTeamCallups={handleSyncTeamCallups}
+            onSaveTabellone={handleSaveTabellone}
             onSavePartita={handleSavePartita}
             onDeletePartita={handleDeletePartita}
             onUpdateUser={handleUpdateUser}
@@ -876,9 +977,12 @@ function AppShell() {
             user={currentUser}
             partite={partite}
             convocazioni={convocazioni}
+            squadre={squadre}
+            tabelloni={tabelloni}
             defaultDay={activeEventDay}
             onSavePartita={handleSavePartita}
             onDeletePartita={handleDeletePartita}
+            onSaveTabellone={handleSaveTabellone}
           />
         ) : currentUser.role === 'docente' ? (
           <TeacherDashboard
@@ -886,6 +990,8 @@ function AppShell() {
             attivita={attivita}
             convocazioni={convocazioni}
             partite={partite}
+            squadre={squadre}
+            tabelloni={tabelloni}
             defaultDay={activeEventDay}
             onChangeSede={handleChangeTeacherSede}
             onOpenRegulations={() => setRegulationsOpen(true)}
@@ -896,6 +1002,8 @@ function AppShell() {
             attivita={attivita}
             convocazioni={convocazioni}
             partite={partite}
+            squadre={squadre}
+            tabelloni={tabelloni}
             defaultDay={activeEventDay}
             onOpenRegulations={() => setRegulationsOpen(true)}
           />

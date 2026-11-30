@@ -124,6 +124,59 @@ export interface SegnalazioneDocente {
   createdAt?: string;
 }
 
+export interface SquadraTorneo {
+  id: string;
+  disciplina: Disciplina;
+  nomeSquadra: string;
+  classe: string;
+  capitano: string;
+  membri: string[];
+  giornoDefault: GiornoEvento;
+  oraInizioDefault: string;
+  oraFineDefault: string;
+  campoDefault: string;
+  convocazioniGenerate?: boolean;
+  visibile: boolean;
+  updatedBy: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface BracketSlot {
+  teamId?: string;
+  squadraNome: string;
+  classe: string;
+  isBye?: boolean;
+}
+
+export interface BracketMatchNode {
+  id: string;
+  roundIndex: number;
+  matchIndex: number;
+  fase: string;
+  slotA: BracketSlot;
+  slotB: BracketSlot;
+  punteggioA: number;
+  punteggioB: number;
+  winnerSlot?: '' | 'A' | 'B';
+  stato: MatchStatus;
+  giorno?: GiornoEvento;
+  oraInizio?: string;
+  campo?: string;
+}
+
+export interface TabelloneTorneo {
+  id: string;
+  disciplina: Disciplina;
+  totalTeams: number;
+  bracketSize: number;
+  nodes: BracketMatchNode[];
+  visibile: boolean;
+  updatedBy: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export type ActiveView =
   | 'dashboard'
   | 'arbitro'

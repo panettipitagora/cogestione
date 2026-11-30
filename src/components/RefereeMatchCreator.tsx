@@ -16,6 +16,7 @@ import type {
   GiornoEvento,
   MatchStatus,
   PartitaTorneo,
+  SquadraTorneo,
 } from '../types';
 import {
   extractSuggestedTeams,
@@ -29,6 +30,7 @@ interface RefereeMatchCreatorProps {
   defaultDay: GiornoEvento;
   partite: PartitaTorneo[];
   convocazioni: ConvocazioneTorneo[];
+  squadre?: SquadraTorneo[];
   userEmail: string;
   onCreateMatch: (
     partita: Omit<PartitaTorneo, 'createdAt' | 'updatedAt'>,
@@ -225,6 +227,7 @@ export const RefereeMatchCreator: React.FC<RefereeMatchCreatorProps> = ({
   defaultDay,
   partite,
   convocazioni,
+  squadre = [],
   userEmail,
   onCreateMatch,
   onCancel,
@@ -252,8 +255,8 @@ export const RefereeMatchCreator: React.FC<RefereeMatchCreatorProps> = ({
   );
 
   const suggestedTeams = useMemo(
-    () => extractSuggestedTeams(selectedDisciplina, partite, convocazioni),
-    [selectedDisciplina, partite, convocazioni]
+    () => extractSuggestedTeams(selectedDisciplina, partite, convocazioni, squadre),
+    [selectedDisciplina, partite, convocazioni, squadre]
   );
 
   const handleDisciplineSwitch = (disc: Disciplina) => {

@@ -418,6 +418,112 @@
         }
       },
       "required": ["uid", "email", "displayName", "note", "stato", "createdAt"]
+    },
+    "SquadraTorneo": {
+      "title": "SquadraTorneo",
+      "description": "Squadra iscritta a una disciplina con classe rilevata, capitano, elenco membri e impostazioni convocazione.",
+      "type": "object",
+      "properties": {
+        "disciplina": {
+          "type": "string",
+          "enum": ["Calcio", "Pallavolo", "Ping Pong", "Scacchi", "Olimpiadi"]
+        },
+        "nomeSquadra": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "classe": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 20
+        },
+        "capitano": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "membri": {
+          "type": "array"
+        },
+        "giornoDefault": {
+          "type": "number"
+        },
+        "oraInizioDefault": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 5,
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$"
+        },
+        "oraFineDefault": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 5,
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$"
+        },
+        "campoDefault": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "convocazioniGenerate": {
+          "type": "boolean"
+        },
+        "visibile": {
+          "type": "boolean"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["disciplina", "nomeSquadra", "classe", "capitano", "membri", "giornoDefault", "oraInizioDefault", "oraFineDefault", "campoDefault", "visibile", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "TabelloneTorneo": {
+      "title": "TabelloneTorneo",
+      "description": "Tabellone a eliminazione diretta (piramide orizzontale) per una disciplina, modificabile in tempo reale da Staff e Arbitri.",
+      "type": "object",
+      "properties": {
+        "disciplina": {
+          "type": "string",
+          "enum": ["Calcio", "Pallavolo", "Ping Pong", "Scacchi", "Olimpiadi"]
+        },
+        "totalTeams": {
+          "type": "number"
+        },
+        "bracketSize": {
+          "type": "number"
+        },
+        "nodes": {
+          "type": "array"
+        },
+        "visibile": {
+          "type": "boolean"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["disciplina", "totalTeams", "bracketSize", "nodes", "visibile", "updatedBy", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -444,6 +550,14 @@
     "/partite_tornei/{matchId}": {
       "schema": { "$ref": "#/entities/PartitaTorneo" },
       "description": "Partite dei tornei e punteggi in tempo reale."
+    },
+    "/squadre_tornei/{teamId}": {
+      "schema": { "$ref": "#/entities/SquadraTorneo" },
+      "description": "Squadre iscritte con classe, capitano e membri per i tornei ad eliminazione diretta."
+    },
+    "/tabelloni_tornei/{bracketId}": {
+      "schema": { "$ref": "#/entities/TabelloneTorneo" },
+      "description": "Tabelloni ad eliminazione diretta a blocchi sincronizzati in tempo reale."
     },
     "/impostazioni/{settingId}": {
       "schema": { "$ref": "#/entities/ImpostazioniEvento" },

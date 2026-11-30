@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   CalendarCog,
+  GitBranch,
   Megaphone,
   ShieldCheck,
   Trophy,
@@ -15,21 +16,32 @@ import type {
   PartitaTorneo,
   PreRole,
   SegnalazioneDocente,
+  SquadraTorneo,
+  TabelloneTorneo,
   UserProfile,
 } from '../types';
 import { StaffCallupsTab } from './staff/StaffCallupsTab';
 import { StaffMatchesTab } from './staff/StaffMatchesTab';
 import { StaffScheduleTab } from './staff/StaffScheduleTab';
 import { StaffSettingsTab } from './staff/StaffSettingsTab';
+import { StaffTeamsTab } from './staff/StaffTeamsTab';
 import { StaffUsersTab } from './staff/StaffUsersTab';
 
-type StaffTab = 'calendario' | 'convocazioni' | 'partite' | 'utenti' | 'impostazioni';
+type StaffTab =
+  | 'calendario'
+  | 'convocazioni'
+  | 'squadre'
+  | 'partite'
+  | 'utenti'
+  | 'impostazioni';
 
 interface StaffDashboardProps {
   user: UserProfile;
   attivita: AttivitaClasse[];
   convocazioni: ConvocazioneTorneo[];
   partite: PartitaTorneo[];
+  squadre: SquadraTorneo[];
+  tabelloni: TabelloneTorneo[];
   users: UserProfile[];
   preRoles: PreRole[];
   docenti: DocenteRecord[];
@@ -40,6 +52,10 @@ interface StaffDashboardProps {
   onDeleteAttivita: (id: string) => Promise<void>;
   onSaveConvocazione: (item: Omit<ConvocazioneTorneo, 'createdAt' | 'updatedAt'>, isNew: boolean) => Promise<void>;
   onDeleteConvocazione: (id: string) => Promise<void>;
+  onSaveSquadra: (item: Omit<SquadraTorneo, 'createdAt' | 'updatedAt'>, isNew: boolean, syncCallups: boolean) => Promise<void>;
+  onDeleteSquadra: (id: string) => Promise<void>;
+  onSyncTeamCallups: (team: SquadraTorneo) => Promise<void>;
+  onSaveTabellone: (bracket: Omit<TabelloneTorneo, 'createdAt' | 'updatedAt'>, options?: { isStructureReset?: boolean }) => Promise<void>;
   onSavePartita: (item: Omit<PartitaTorneo, 'createdAt' | 'updatedAt'>, isNew: boolean) => Promise<void>;
   onDeletePartita: (id: string) => Promise<void>;
   onUpdateUser: (uid: string, updates: Partial<Pick<UserProfile, 'sede' | 'classe' | 'role' | 'isStaff' | 'arbitroTornei' | 'displayName'>>) => Promise<void>;
@@ -59,6 +75,7 @@ export const StaffDashboard: React.FC<StaffDashboardProps> = (props) => {
   const tabs: { id: StaffTab; label: string; icon: React.ReactNode }[] = [
     { id: 'calendario', label: 'Calendario Classi', icon: <CalendarCog className="w-4 h-4" /> },
     { id: 'convocazioni', label: 'Convocazioni & Sostituzioni', icon: <Users className="w-4 h-4" /> },
+    { id: 'squadre', label: 'Squadre & Tabellone', icon: <GitBranch className="w-4 h-4" /> },
     { id: 'partite', label: 'Supervisione Partite', icon: <Trophy className="w-4 h-4" /> },
     { id: 'utenti', label: 'Utenti, Arbitri & Docenti', icon: <UserCheck className="w-4 h-4" /> },
     { id: 'impostazioni', label: 'Avvisi & Regolamento', icon: <Megaphone className="w-4 h-4" /> },
@@ -77,7 +94,7 @@ export const StaffDashboard: React.FC<StaffDashboardProps> = (props) => {
               Console Staff & Direzione Evento
             </h1>
             <p className="text-xs sm:text-sm text-zinc-300">
-              Crea, modifica o rimuovi attività per le 47 classi, gestisci sostituzioni istantanee, supervisiona tutti i tornei e assegna i permessi Arbitro/Staff.
+              Crea, modifica o rimuovi attività per le 47 classi, gestisci squadre, tabelloni a eliminazione diretta, sostituzioni e permessi Arbitro/Staff.
             </p>
           </div>
           <span className="font-mono text-xs text-zinc-300 shrink-0">
@@ -122,6 +139,18 @@ export const StaffDashboard: React.FC<StaffDashboardProps> = (props) => {
           convocazioni={props.convocazioni}
           onSaveConvocazione={props.onSaveConvocazione}
           onDeleteConvocazione={props.onDeleteConvocazione}
+        />
+      )}
+
+      {activeTab === 'squadre' && (
+        <StaffTeamsTab
+          staffEmail={props.user.email}
+          squadre={props.squadre}
+          tabelloni={props.tabelloni}
+          onSaveSquadra={props.onSaveSquadra}
+          onDeleteSquadra={props.onDeleteSquadra}
+          onSyncTeamCallups={props.onSyncTeamCallups}
+          onSaveTabellone={props.onSaveTabellone}
         />
       )}
 

@@ -1,0 +1,619 @@
+import React, { useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  GitBranch,
+  Pencil,
+  RefreshCw,
+  Shuffle,
+  Trash2,
+  UserPlus,
+  Users,
+} from 'lucide-react';
+import { DISCIPLINE, GIORNI_EVENTO } from '../../data/schoolData';
+import type {
+  Disciplina,
+  GiornoEvento,
+  SquadraTorneo,
+  TabelloneTorneo,
+} from '../../types';
+import {
+  computeBracketSize,
+  detectClassFromText,
+  generateEliminationBracket,
+  getRoundLabel,
+  parseTeamMembersInput,
+} from '../../utils/bracketUtils';
+import { groupClassesByYear } from '../../utils/tournamentUtils';
+import { TournamentBracketView } from '../TournamentBracketView';
+
+interface StaffTeamsTabProps {
+  staffEmail: string;
+  squadre: SquadraTorneo[];
+  tabelloni: TabelloneTorneo[];
+  onSaveSquadra: (
+    team: Omit<SquadraTorneo, 'createdAt' | 'updatedAt'>,
+    isNew: boolean,
+    syncCallups: boolean
+  ) => Promise<void>;
+  onDeleteSquadra: (id: string) => Promise<void>;
+  onSyncTeamCallups: (team: SquadraTorneo) => Promise<void>;
+  onSaveTabellone: (
+    bracket: Omit<TabelloneTorneo, 'createdAt' | 'updatedAt'>,
+    options?: { isStructureReset?: boolean }
+  ) => Promise<void>;
+}
+
+export const StaffTeamsTab: React.FC<StaffTeamsTabProps> = ({
+  staffEmail,
+  squadre,
+  tabelloni,
+  onSaveSquadra,
+  onDeleteSquadra,
+  onSyncTeamCallups,
+  onSaveTabellone,
+}) => {
+  const [selectedDisciplina, setSelectedDisciplina] = useState<Disciplina>('Calcio');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [nomeSquadra, setNomeSquadra] = useState('');
+  const [classe, setClasse] = useState('4 ITIA_A');
+  const [classManuallyChanged, setClassManuallyChanged] = useState(false);
+  const [detectedClassBadge, setDetectedClassBadge] = useState<string | null>(null);
+  const [capitano, setCapitano] = useState('');
+  const [membriText, setMembriText] = useState('');
+  const [giornoDefault, setGiornoDefault] = useState<GiornoEvento>(1);
+  const [oraInizioDefault, setOraInizioDefault] = useState('10:00');
+  const [oraFineDefault, setOraFineDefault] = useState('11:00');
+  const [campoDefault, setCampoDefault] = useState('Campo Centrale');
+  const [autoSyncCallups, setAutoSyncCallups] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+
+  const yearGroups = useMemo(() => groupClassesByYear(), []);
+
+  const disciplineTeams = useMemo(
+    () =>
+      squadre
+        .filter((s) => s.disciplina === selectedDisciplina)
+        .sort((a, b) => a.nomeSquadra.localeCompare(b.nomeSquadra)),
+    [squadre, selectedDisciplina]
+  );
+
+  const parsedMembers = useMemo(
+    () => parseTeamMembersInput(membriText, capitano),
+    [membriText, capitano]
+  );
+
+  const totalRosterCount = useMemo(() => {
+    const cap = capitano.trim() ? 1 : 0;
+    return cap + parsedMembers.length;
+  }, [capitano, parsedMembers]);
+
+  const bracketStats = useMemo(() => {
+    const count = disciplineTeams.length;
+    const size = computeBracketSize(count);
+    const totalRounds = Math.max(1, Math.log2(size));
+    const startPhase = getRoundLabel(0, totalRounds);
+    const byes = Math.max(0, size - count);
+    return { count, size, startPhase, byes };
+  }, [disciplineTeams.length]);
+
+  const resetForm = () => {
+    setEditingId(null);
+    setNomeSquadra('');
+    setClassManuallyChanged(false);
+    setDetectedClassBadge(null);
+    setCapitano('');
+    setMembriText('');
+  };
+
+  const handleTeamNameChange = (value: string) => {
+    setNomeSquadra(value);
+    const detected = detectClassFromText(value);
+    setDetectedClassBadge(detected);
+    if (detected && !classManuallyChanged) {
+      setClasse(detected);
+    }
+  };
+
+  const handleEditTeam = (team: SquadraTorneo) => {
+    setSelectedDisciplina(team.disciplina);
+    setEditingId(team.id);
+    setNomeSquadra(team.nomeSquadra);
+    setClasse(team.classe);
+    setClassManuallyChanged(true);
+    setDetectedClassBadge(detectClassFromText(team.nomeSquadra));
+    setCapitano(team.capitano);
+    setMembriText(team.membri.join('\n'));
+    setGiornoDefault(team.giornoDefault);
+    setOraInizioDefault(team.oraInizioDefault);
+    setOraFineDefault(team.oraFineDefault);
+    setCampoDefault(team.campoDefault);
+    setFeedbackMsg(null);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!nomeSquadra.trim() || !capitano.trim() || !classe || !campoDefault.trim()) {
+      return;
+    }
+
+    setSubmitting(true);
+    setFeedbackMsg(null);
+    try {
+      const id =
+        editingId ?? `sq_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const payload: Omit<SquadraTorneo, 'createdAt' | 'updatedAt'> = {
+        id,
+        disciplina: selectedDisciplina,
+        nomeSquadra: nomeSquadra.trim(),
+        classe,
+        capitano: capitano.trim(),
+        membri: parsedMembers,
+        giornoDefault,
+        oraInizioDefault,
+        oraFineDefault,
+        campoDefault: campoDefault.trim(),
+        convocazioniGenerate: autoSyncCallups,
+        visibile: true,
+        updatedBy: staffEmail,
+      };
+      await onSaveSquadra(payload, !editingId, autoSyncCallups);
+      setFeedbackMsg(
+        autoSyncCallups
+          ? `Squadra "${payload.nomeSquadra}" (${payload.classe}) salvata con ${totalRosterCount} convocazioni aggiornate.`
+          : `Squadra "${payload.nomeSquadra}" (${payload.classe}) salvata.`
+      );
+      resetForm();
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleGenerateBracket = async (shuffle: boolean) => {
+    if (disciplineTeams.length === 0) return;
+    setGenerating(true);
+    setFeedbackMsg(null);
+    try {
+      const bracket = generateEliminationBracket(selectedDisciplina, disciplineTeams, {
+        shuffle,
+        updatedBy: staffEmail,
+      });
+      await onSaveTabellone(bracket, { isStructureReset: true });
+      setFeedbackMsg(
+        shuffle
+          ? `Sorteggio casuale completato: tabellone ${selectedDisciplina} a ${bracket.bracketSize} (${bracketStats.startPhase}) pubblicato in tempo reale.`
+          : `Tabellone ${selectedDisciplina} a ${bracket.bracketSize} (${bracketStats.startPhase}) generato in ordine.`
+      );
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Discipline Filter Header */}
+      <section className="bg-white border border-zinc-200 rounded-xl p-4 sm:p-5 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <h2 className="font-display text-base sm:text-lg font-extrabold text-[#09090B]">
+              Squadre Iscritte &amp; Tabellone Eliminazione Diretta
+            </h2>
+            <p className="text-xs text-zinc-500">
+              Inserisci squadra, classe, capitano e membri per creare automaticamente le convocazioni e generare il tabellone a piramide.
+            </p>
+          </div>
+          <span className="font-mono text-xs text-zinc-500 tabular-nums shrink-0">
+            {squadre.length} squadre totali
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          {DISCIPLINE.map((d) => {
+            const count = squadre.filter((s) => s.disciplina === d).length;
+            const active = selectedDisciplina === d;
+            return (
+              <button
+                key={d}
+                type="button"
+                onClick={() => {
+                  setSelectedDisciplina(d);
+                  setFeedbackMsg(null);
+                }}
+                className={`min-h-[42px] px-3.5 py-2 rounded-xl text-xs font-display font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-2 transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#09090B] text-white'
+                    : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'
+                }`}
+              >
+                <span>{d}</span>
+                <span
+                  className={`font-mono text-[11px] tabular-nums ${
+                    active ? 'text-[#FF7A00]' : 'text-zinc-500'
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {feedbackMsg && (
+          <div className="rounded-xl bg-[#FFF7F2] border border-[#FF5500]/30 px-4 py-2.5 text-xs font-semibold text-[#09090B] flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-[#FF5500] shrink-0" />
+            <span>{feedbackMsg}</span>
+          </div>
+        )}
+      </section>
+
+      {/* Form + Teams List Split */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Left: Team Entry Form */}
+        <section className="lg:col-span-5 bg-white border border-zinc-200 rounded-xl p-5 space-y-4">
+          <div className="flex items-center justify-between pb-3 border-b border-zinc-100">
+            <h3 className="font-display text-base font-extrabold text-[#09090B] flex items-center gap-2">
+              <UserPlus className="w-4 h-4 text-[#FF5500]" />
+              <span>
+                {editingId
+                  ? `Modifica Squadra (${selectedDisciplina})`
+                  : `Nuova Squadra ${selectedDisciplina}`}
+              </span>
+            </h3>
+            {editingId && (
+              <button
+                type="button"
+                onClick={resetForm}
+                className="text-xs font-semibold text-zinc-500 hover:text-[#09090B] cursor-pointer"
+              >
+                Annulla
+              </button>
+            )}
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-3.5">
+            <div>
+              <label
+                htmlFor="team-nome-input"
+                className="block text-xs font-semibold text-zinc-700 mb-1"
+              >
+                Nome Squadra *
+              </label>
+              <input
+                id="team-nome-input"
+                type="text"
+                value={nomeSquadra}
+                onChange={(e) => handleTeamNameChange(e.target.value)}
+                placeholder="Es. Lupi 4 ITIA_A o Atletico 1G"
+                required
+                className="w-full min-h-[42px] px-3 py-2 rounded-lg border border-zinc-300 text-sm text-[#09090B] focus:outline-none focus:border-[#FF5500]"
+              />
+              {detectedClassBadge && (
+                <p className="text-[11px] font-semibold text-[#FF5500] mt-1">
+                  Classe rilevata automaticamente dal nome: {detectedClassBadge}
+                </p>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label
+                  htmlFor="team-classe-select"
+                  className="block text-xs font-semibold text-zinc-700 mb-1"
+                >
+                  Classe Rilevata / Assegnata *
+                </label>
+                <select
+                  id="team-classe-select"
+                  value={classe}
+                  onChange={(e) => {
+                    setClasse(e.target.value);
+                    setClassManuallyChanged(true);
+                  }}
+                  required
+                  className="w-full min-h-[42px] px-3 py-2 rounded-lg border border-zinc-300 text-sm font-semibold text-[#09090B]"
+                >
+                  {yearGroups.map((g) => (
+                    <optgroup key={g.year} label={g.label}>
+                      {g.classes.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="team-capitano-input"
+                  className="block text-xs font-semibold text-zinc-700 mb-1"
+                >
+                  Capitano *
+                </label>
+                <input
+                  id="team-capitano-input"
+                  type="text"
+                  value={capitano}
+                  onChange={(e) => setCapitano(e.target.value)}
+                  placeholder="Es. Marco Bellini"
+                  required
+                  className="w-full min-h-[42px] px-3 py-2 rounded-lg border border-zinc-300 text-sm text-[#09090B]"
+                />
+              </div>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label
+                  htmlFor="team-membri-textarea"
+                  className="block text-xs font-semibold text-zinc-700"
+                >
+                  Membri Squadra (uno per riga o separati da virgola)
+                </label>
+                <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
+                  {totalRosterCount} giocatori
+                </span>
+              </div>
+              <textarea
+                id="team-membri-textarea"
+                rows={4}
+                value={membriText}
+                onChange={(e) => setMembriText(e.target.value)}
+                placeholder={'Luca Neri\nDavide Conti\nMatteo Greco'}
+                className="w-full px-3 py-2 rounded-lg border border-zinc-300 text-sm text-[#09090B] focus:outline-none focus:border-[#FF5500]"
+              />
+            </div>
+
+            <div className="grid grid-cols-3 gap-2.5">
+              <div>
+                <label
+                  htmlFor="team-giorno"
+                  className="block text-xs font-semibold text-zinc-700 mb-1"
+                >
+                  Giorno
+                </label>
+                <select
+                  id="team-giorno"
+                  value={giornoDefault}
+                  onChange={(e) =>
+                    setGiornoDefault(Number(e.target.value) as GiornoEvento)
+                  }
+                  className="w-full min-h-[40px] px-2 py-1.5 rounded-lg border border-zinc-300 text-xs font-semibold"
+                >
+                  {GIORNI_EVENTO.map((g) => (
+                    <option key={g.value} value={g.value}>
+                      {g.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label
+                  htmlFor="team-inizio"
+                  className="block text-xs font-semibold text-zinc-700 mb-1"
+                >
+                  Dalle
+                </label>
+                <input
+                  id="team-inizio"
+                  type="time"
+                  value={oraInizioDefault}
+                  onChange={(e) => setOraInizioDefault(e.target.value)}
+                  className="w-full min-h-[40px] px-2 py-1.5 rounded-lg border border-zinc-300 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="team-fine"
+                  className="block text-xs font-semibold text-zinc-700 mb-1"
+                >
+                  Alle
+                </label>
+                <input
+                  id="team-fine"
+                  type="time"
+                  value={oraFineDefault}
+                  onChange={(e) => setOraFineDefault(e.target.value)}
+                  className="w-full min-h-[40px] px-2 py-1.5 rounded-lg border border-zinc-300 text-xs font-mono"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="team-campo"
+                className="block text-xs font-semibold text-zinc-700 mb-1"
+              >
+                Campo Predefinito Convocazioni *
+              </label>
+              <input
+                id="team-campo"
+                type="text"
+                value={campoDefault}
+                onChange={(e) => setCampoDefault(e.target.value)}
+                placeholder="Es. Campo Centrale Panetti"
+                required
+                className="w-full min-h-[40px] px-3 py-1.5 rounded-lg border border-zinc-300 text-sm"
+              />
+            </div>
+
+            <label className="flex items-start gap-2.5 p-3 rounded-xl bg-[#F8FAFC] border border-zinc-200 text-xs text-zinc-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={autoSyncCallups}
+                onChange={(e) => setAutoSyncCallups(e.target.checked)}
+                className="mt-0.5 accent-[#FF5500]"
+              />
+              <span>
+                Inserisci e aggiorna automaticamente le{' '}
+                <strong className="text-[#09090B]">Convocazioni Tornei</strong> per
+                capitano e tutti i membri sulla classe <strong>{classe}</strong>
+              </span>
+            </label>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full min-h-[46px] py-2.5 rounded-xl bg-[#FF5500] hover:bg-[#FF7A00] disabled:opacity-50 text-white font-display font-bold text-sm transition-colors cursor-pointer"
+            >
+              {submitting
+                ? 'Salvataggio...'
+                : editingId
+                ? 'Aggiorna Squadra & Convocazioni'
+                : 'Registra Squadra & Inserisci Convocazioni'}
+            </button>
+          </form>
+        </section>
+
+        {/* Right: Registered Teams Roster */}
+        <section className="lg:col-span-7 bg-white border border-zinc-200 rounded-xl p-5 space-y-4">
+          <div className="flex items-center justify-between gap-3 pb-3 border-b border-zinc-100">
+            <h3 className="font-display text-base font-extrabold text-[#09090B] flex items-center gap-2">
+              <Users className="w-4 h-4 text-[#FF5500]" />
+              <span>
+                Squadre {selectedDisciplina} ({disciplineTeams.length})
+              </span>
+            </h3>
+            <span className="text-xs font-mono text-zinc-500 tabular-nums">
+              {bracketStats.size > 0
+                ? `Tabellone ${bracketStats.size} · ${bracketStats.startPhase}`
+                : '—'}
+            </span>
+          </div>
+
+          {disciplineTeams.length === 0 ? (
+            <div className="py-10 text-center text-sm text-zinc-500">
+              Nessuna squadra ancora registrata per {selectedDisciplina}. Compila il modulo qui accanto per iniziare.
+            </div>
+          ) : (
+            <div className="divide-y divide-zinc-100">
+              {disciplineTeams.map((team) => (
+                <article
+                  key={team.id}
+                  className="py-3.5 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-display font-extrabold text-sm text-[#09090B]">
+                        {team.nomeSquadra}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-[#09090B] text-white font-mono text-[11px] font-bold">
+                        {team.classe}
+                      </span>
+                      <span className="text-xs font-mono text-zinc-500 tabular-nums">
+                        {1 + team.membri.length} giocatori
+                      </span>
+                    </div>
+
+                    <p className="text-xs text-zinc-700">
+                      <strong className="text-[#FF5500]">Capitano:</strong>{' '}
+                      {team.capitano}
+                      {team.membri.length > 0 && (
+                        <span className="text-zinc-500">
+                          {' '}
+                          · Membri: {team.membri.join(', ')}
+                        </span>
+                      )}
+                    </p>
+
+                    <p className="text-[11px] font-mono text-zinc-500 tabular-nums">
+                      Convocazioni: Giorno {team.giornoDefault} ·{' '}
+                      {team.oraInizioDefault}–{team.oraFineDefault} ·{' '}
+                      {team.campoDefault}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await onSyncTeamCallups(team);
+                        setFeedbackMsg(
+                          `Convocazioni sincronizzate per "${team.nomeSquadra}" (${team.classe}).`
+                        );
+                      }}
+                      title="Rigenera convocazioni per capitano e membri"
+                      className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-[#FFF7F2] border border-[#FF5500]/35 text-[#FF5500] hover:bg-[#FF5500] hover:text-white text-xs font-display font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Convoca</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleEditTeam(team)}
+                      aria-label={`Modifica squadra ${team.nomeSquadra}`}
+                      className="p-2 rounded-lg text-zinc-500 hover:text-[#09090B] hover:bg-zinc-100 cursor-pointer"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteSquadra(team.id)}
+                      aria-label={`Elimina squadra ${team.nomeSquadra}`}
+                      className="p-2 rounded-lg text-zinc-500 hover:text-red-600 hover:bg-red-50 cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* Automatic Pairing & Draw Generator Bar */}
+      <section className="bg-[#09090B] text-white rounded-2xl p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div className="space-y-1">
+          <div className="inline-flex items-center gap-2 text-xs font-display font-bold uppercase tracking-wider text-[#FF7A00]">
+            <GitBranch className="w-4 h-4" />
+            <span>Generazione Tabellone ad Eliminazione Diretta</span>
+          </div>
+          <p className="font-display text-base sm:text-lg font-extrabold">
+            {bracketStats.count} squadre iscritte → Tabellone a {bracketStats.size} ·{' '}
+            {bracketStats.startPhase} → Finale
+            {bracketStats.byes > 0 ? ` (${bracketStats.byes} BYE automatici)` : ''}
+          </p>
+          <p className="text-xs text-zinc-300">
+            Dopo la generazione o il sorteggio, sia Staff che Arbitri possono cliccare su qualsiasi blocco del tabellone qui sotto per modificare chi gioca contro chi in tempo reale.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            disabled={generating || disciplineTeams.length === 0}
+            onClick={() => handleGenerateBracket(false)}
+            className="min-h-[44px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-40 border border-white/20 text-white font-display font-bold text-xs sm:text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
+          >
+            <GitBranch className="w-4 h-4 text-[#FF7A00]" />
+            <span>Genera in Ordine</span>
+          </button>
+          <button
+            type="button"
+            disabled={generating || disciplineTeams.length === 0}
+            onClick={() => handleGenerateBracket(true)}
+            className="min-h-[44px] px-4 py-2 rounded-xl bg-[#FF5500] hover:bg-[#FF7A00] disabled:opacity-40 text-white font-display font-extrabold text-xs sm:text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
+          >
+            <Shuffle className="w-4 h-4" />
+            <span>Sorteggio Casuale &amp; Genera</span>
+          </button>
+        </div>
+      </section>
+
+      {/* Interactive Pyramid Bracket Preview & Direct Draw Editor */}
+      <TournamentBracketView
+        tabelloni={tabelloni}
+        squadre={squadre}
+        canEditForDiscipline={() => true}
+        canResetBracket
+        userEmail={staffEmail}
+        onSaveTabellone={onSaveTabellone}
+        initialDisciplina={selectedDisciplina}
+        allowedDisciplines={[selectedDisciplina]}
+      />
+    </div>
+  );
+};

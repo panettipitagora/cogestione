@@ -8,6 +8,7 @@ import {
   ExternalLink,
   Film,
   FlaskConical,
+  GitBranch,
   MapPin,
   Monitor,
   Search,
@@ -27,7 +28,9 @@ import type {
   ImpostazioniEvento,
   PartitaTorneo,
   SedeIstituto,
+  SquadraTorneo,
   StatoEvento,
+  TabelloneTorneo,
 } from '../types';
 import {
   resolveActiveEventDay,
@@ -44,6 +47,7 @@ import {
 import { ListaLogoSlot } from './BrandLogo';
 import { LiveScoreboard } from './LiveScoreboard';
 import { PWAInstallButton } from './PWAInstallButton';
+import { TournamentBracketView } from './TournamentBracketView';
 import { UrgentBanner } from './UrgentBanner';
 
 interface LimKioskViewProps {
@@ -53,6 +57,8 @@ interface LimKioskViewProps {
   attivita: AttivitaClasse[];
   convocazioni: ConvocazioneTorneo[];
   partite: PartitaTorneo[];
+  squadre?: SquadraTorneo[];
+  tabelloni?: TabelloneTorneo[];
   onSelectLimClass: (classe: string) => void;
   onSelectLimLab?: () => void;
 }
@@ -64,11 +70,13 @@ export const LimKioskView: React.FC<LimKioskViewProps> = ({
   attivita,
   convocazioni,
   partite,
+  squadre = [],
+  tabelloni = [],
   onSelectLimClass,
   onSelectLimLab,
 }) => {
   const [setupSede, setSetupSede] = useState<SedeIstituto>('Panetti');
-  const [limTab, setLimTab] = useState<'classe' | 'tornei'>('classe');
+  const [limTab, setLimTab] = useState<'classe' | 'tornei' | 'tabellone'>('classe');
   const [selectedLabClass, setSelectedLabClass] = useState<string | null>(null);
   const [labPickerOpen, setLabPickerOpen] = useState<boolean>(true);
   const [labSearch, setLabSearch] = useState<string>('');
@@ -443,26 +451,26 @@ export const LimKioskView: React.FC<LimKioskViewProps> = ({
           </div>
         </section>
 
-        {/* Primary LIM Mode View Switcher: Class Board vs Real-Time School Tournament Results */}
+        {/* Primary LIM Mode View Switcher: Class Board vs Real-Time School Tournament Results vs Bracket */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div
             role="tablist"
             aria-label="Sezioni schermo LIM"
-            className="grid grid-cols-2 sm:inline-flex gap-2 p-1.5 rounded-2xl bg-zinc-200/75"
+            className="grid grid-cols-3 sm:inline-flex gap-1.5 sm:gap-2 p-1.5 rounded-2xl bg-zinc-200/75"
           >
             <button
               type="button"
               role="tab"
               aria-selected={limTab === 'classe'}
               onClick={() => setLimTab('classe')}
-              className={`min-h-[46px] px-4 py-2 rounded-xl font-display font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+              className={`min-h-[46px] px-2 sm:px-4 py-2 rounded-xl font-display font-extrabold text-[11px] sm:text-sm inline-flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0 cursor-pointer ${
                 limTab === 'classe'
                   ? 'bg-[#09090B] text-white'
                   : 'text-zinc-700 hover:bg-white/70'
               }`}
             >
-              <CalendarDays className="w-4 h-4 text-[#FF5500] shrink-0" />
-              <span>{activeClass ? `Classe ${activeClass}` : 'Elenco Classi'}</span>
+              <CalendarDays className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FF5500] shrink-0" />
+              <span className="truncate">{activeClass ? `Classe ${activeClass}` : 'Classi'}</span>
             </button>
 
             <button
@@ -470,16 +478,31 @@ export const LimKioskView: React.FC<LimKioskViewProps> = ({
               role="tab"
               aria-selected={limTab === 'tornei'}
               onClick={() => setLimTab('tornei')}
-              className={`min-h-[46px] px-4 py-2 rounded-xl font-display font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer tabular-nums ${
+              className={`min-h-[46px] px-2 sm:px-4 py-2 rounded-xl font-display font-extrabold text-[11px] sm:text-sm inline-flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0 cursor-pointer tabular-nums ${
                 limTab === 'tornei'
                   ? 'bg-[#FF5500] text-white'
                   : 'text-zinc-700 hover:bg-white/70'
               }`}
             >
-              <Trophy className="w-4 h-4 shrink-0" />
-              <span>
-                Tornei Scuola{liveSchoolMatchesCount > 0 ? ` · ${liveSchoolMatchesCount} LIVE` : ''}
+              <Trophy className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span className="truncate">
+                Tornei{liveSchoolMatchesCount > 0 ? ` · ${liveSchoolMatchesCount}` : ''}
               </span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={limTab === 'tabellone'}
+              onClick={() => setLimTab('tabellone')}
+              className={`min-h-[46px] px-2 sm:px-4 py-2 rounded-xl font-display font-extrabold text-[11px] sm:text-sm inline-flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0 cursor-pointer ${
+                limTab === 'tabellone'
+                  ? 'bg-[#09090B] text-white'
+                  : 'text-zinc-700 hover:bg-white/70'
+              }`}
+            >
+              <GitBranch className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FF5500] shrink-0" />
+              <span className="truncate">Tabellone</span>
             </button>
           </div>
 
@@ -514,6 +537,12 @@ export const LimKioskView: React.FC<LimKioskViewProps> = ({
             </div>
             <LiveScoreboard partite={partite} defaultDay={selectedDay} />
           </div>
+        ) : limTab === 'tabellone' ? (
+          <TournamentBracketView
+            tabelloni={tabelloni}
+            squadre={squadre}
+            highlightClasse={activeClass}
+          />
         ) : (
         <>
         {/* On-the-fly Mixed Panetti + Pitagora Class Switcher (ONLY in Modalità Laboratorio) */}

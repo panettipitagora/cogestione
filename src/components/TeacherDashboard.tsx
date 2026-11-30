@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Clock,
   FileText,
+  GitBranch,
   MapPin,
   Search,
   Trophy,
@@ -17,6 +18,8 @@ import type {
   ConvocazioneTorneo,
   GiornoEvento,
   PartitaTorneo,
+  SquadraTorneo,
+  TabelloneTorneo,
   UserProfile,
 } from '../types';
 import {
@@ -26,12 +29,15 @@ import {
   sortByStartTime,
 } from '../utils/tournamentUtils';
 import { LiveScoreboard } from './LiveScoreboard';
+import { TournamentBracketView } from './TournamentBracketView';
 
 interface TeacherDashboardProps {
   user: UserProfile;
   attivita: AttivitaClasse[];
   convocazioni: ConvocazioneTorneo[];
   partite: PartitaTorneo[];
+  squadre?: SquadraTorneo[];
+  tabelloni?: TabelloneTorneo[];
   defaultDay?: GiornoEvento;
   onChangeSede?: (sede: 'Panetti' | 'Pitagora') => Promise<void>;
   onOpenRegulations: () => void;
@@ -42,11 +48,13 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
   attivita,
   convocazioni,
   partite,
+  squadre = [],
+  tabelloni = [],
   defaultDay = 1,
   onChangeSede,
   onOpenRegulations,
 }) => {
-  const [activeTab, setActiveTab] = useState<'classi' | 'tornei'>('classi');
+  const [activeTab, setActiveTab] = useState<'classi' | 'tornei' | 'tabellone'>('classi');
   const [yearFilter, setYearFilter] = useState<'Tutte' | number>('Tutte');
   const [searchClass, setSearchClass] = useState('');
   const [selectedClass, setSelectedClass] = useState<string | null>(null);
@@ -155,35 +163,48 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
       </section>
 
       {/* Main Tabs */}
-      <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 border-b border-zinc-200 pb-3">
+      <div className="grid grid-cols-3 sm:flex sm:items-center gap-1.5 sm:gap-2 border-b border-zinc-200 pb-3">
         <button
           type="button"
           onClick={() => setActiveTab('classi')}
-          className={`inline-flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 px-3 sm:px-4 py-2.5 rounded-xl text-xs sm:text-sm font-display font-bold transition-colors whitespace-nowrap cursor-pointer ${
+          className={`inline-flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 px-2 sm:px-4 py-2.5 rounded-xl text-[11px] sm:text-sm font-display font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             activeTab === 'classi'
               ? 'bg-[#09090B] text-white'
               : 'bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50'
           }`}
         >
-          <BookOpen className="w-4 h-4 text-[#FF5500] shrink-0" />
-          <span>
+          <BookOpen className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FF5500] shrink-0" />
+          <span className="truncate">
             {user.sede
-              ? `Classi Sede ${user.sede} (${sedeClasses.length})`
-              : `Tutte le Classi (${sedeClasses.length})`}
+              ? `Classi ${user.sede} (${sedeClasses.length})`
+              : `Classi (${sedeClasses.length})`}
           </span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('tornei')}
-          className={`inline-flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 px-3 sm:px-4 py-2.5 rounded-xl text-xs sm:text-sm font-display font-bold transition-colors whitespace-nowrap cursor-pointer ${
+          className={`inline-flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 px-2 sm:px-4 py-2.5 rounded-xl text-[11px] sm:text-sm font-display font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             activeTab === 'tornei'
               ? 'bg-[#09090B] text-white'
               : 'bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50'
           }`}
         >
-          <Trophy className="w-4 h-4 text-[#FF5500] shrink-0" />
-          <span className="truncate">Risultati Real-Time Tornei</span>
+          <Trophy className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FF5500] shrink-0" />
+          <span className="truncate">Risultati Live</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('tabellone')}
+          className={`inline-flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 px-2 sm:px-4 py-2.5 rounded-xl text-[11px] sm:text-sm font-display font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            activeTab === 'tabellone'
+              ? 'bg-[#09090B] text-white'
+              : 'bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50'
+          }`}
+        >
+          <GitBranch className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FF5500] shrink-0" />
+          <span className="truncate">Tabellone</span>
         </button>
       </div>
 
@@ -264,8 +285,10 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
             })}
           </div>
         </div>
-      ) : (
+      ) : activeTab === 'tornei' ? (
         <LiveScoreboard partite={partite} sedeFilter={user.sede} defaultDay={defaultDay} />
+      ) : (
+        <TournamentBracketView tabelloni={tabelloni} squadre={squadre} />
       )}
 
       {/* Class Detail Modal */}

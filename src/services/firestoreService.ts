@@ -19,6 +19,8 @@ import {
   INITIAL_CONVOCAZIONI,
   INITIAL_IMPOSTAZIONI,
   INITIAL_PARTITE,
+  INITIAL_SQUADRE,
+  INITIAL_TABELLONI,
 } from '../data/mockSeed';
 import type {
   AttivitaClasse,
@@ -30,6 +32,8 @@ import type {
   PreRole,
   SedeIstituto,
   SegnalazioneDocente,
+  SquadraTorneo,
+  TabelloneTorneo,
   UserProfile,
 } from '../types';
 import { buildDefaultDocentiRecords } from '../utils/teacherMatcher';
@@ -74,6 +78,8 @@ export function subscribeLimEventData(handlers: {
   onAttivita: (items: AttivitaClasse[]) => void;
   onConvocazioni: (items: ConvocazioneTorneo[]) => void;
   onPartite: (items: PartitaTorneo[]) => void;
+  onSquadre: (items: SquadraTorneo[]) => void;
+  onTabelloni: (items: TabelloneTorneo[]) => void;
   onImpostazioni: (settings: ImpostazioniEvento) => void;
 }): Unsubscribe[] {
   const firestore = ensureDb();
@@ -128,6 +134,38 @@ export function subscribeLimEventData(handlers: {
   );
 
   unsubs.push(
+    onSnapshot(
+      query(collection(firestore, 'squadre_tornei'), where('visibile', '==', true)),
+      (snap) => {
+        const list: SquadraTorneo[] = snap.docs.map((d) => ({
+          ...(d.data() as Omit<SquadraTorneo, 'id'>),
+          id: d.id,
+        }));
+        handlers.onSquadre(list);
+      },
+      (error) => {
+        console.warn('Lettura LIM squadre_tornei non riuscita:', error);
+      }
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      query(collection(firestore, 'tabelloni_tornei'), where('visibile', '==', true)),
+      (snap) => {
+        const list: TabelloneTorneo[] = snap.docs.map((d) => ({
+          ...(d.data() as Omit<TabelloneTorneo, 'id'>),
+          id: d.id,
+        }));
+        handlers.onTabelloni(list);
+      },
+      (error) => {
+        console.warn('Lettura LIM tabelloni_tornei non riuscita:', error);
+      }
+    )
+  );
+
+  unsubs.push(
     subscribePublicImpostazioni(handlers.onImpostazioni)
   );
 
@@ -138,6 +176,8 @@ export function subscribeEventData(handlers: {
   onAttivita: (items: AttivitaClasse[]) => void;
   onConvocazioni: (items: ConvocazioneTorneo[]) => void;
   onPartite: (items: PartitaTorneo[]) => void;
+  onSquadre: (items: SquadraTorneo[]) => void;
+  onTabelloni: (items: TabelloneTorneo[]) => void;
   onImpostazioni: (settings: ImpostazioniEvento) => void;
   onDocenti: (items: DocenteRecord[]) => void;
 }): Unsubscribe[] {
@@ -183,6 +223,34 @@ export function subscribeEventData(handlers: {
         handlers.onPartite(list);
       },
       (error) => handleFirestoreError(error, OperationType.LIST, 'partite_tornei')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      query(collection(firestore, 'squadre_tornei'), where('visibile', '==', true)),
+      (snap) => {
+        const list: SquadraTorneo[] = snap.docs.map((d) => ({
+          ...(d.data() as Omit<SquadraTorneo, 'id'>),
+          id: d.id,
+        }));
+        handlers.onSquadre(list);
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, 'squadre_tornei')
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      query(collection(firestore, 'tabelloni_tornei'), where('visibile', '==', true)),
+      (snap) => {
+        const list: TabelloneTorneo[] = snap.docs.map((d) => ({
+          ...(d.data() as Omit<TabelloneTorneo, 'id'>),
+          id: d.id,
+        }));
+        handlers.onTabelloni(list);
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, 'tabelloni_tornei')
     )
   );
 
@@ -557,6 +625,101 @@ export async function deletePartitaDoc(id: string): Promise<void> {
   }
 }
 
+export async function saveSquadraDoc(
+  item: Omit<SquadraTorneo, 'createdAt' | 'updatedAt'>,
+  isNew: boolean
+): Promise<void> {
+  const firestore = ensureDb();
+  const payload = {
+    disciplina: item.disciplina,
+    nomeSquadra: item.nomeSquadra.trim().slice(0, 80),
+    classe: item.classe.trim().slice(0, 20),
+    capitano: item.capitano.trim().slice(0, 120),
+    membri: item.membri.slice(0, 25).map((m) => m.trim().slice(0, 120)).filter(Boolean),
+    giornoDefault: item.giornoDefault,
+    oraInizioDefault: item.oraInizioDefault,
+    oraFineDefault: item.oraFineDefault,
+    campoDefault: item.campoDefault.trim().slice(0, 100),
+    convocazioniGenerate: Boolean(item.convocazioniGenerate),
+    visibile: item.visibile,
+    updatedBy: item.updatedBy,
+  };
+  try {
+    if (isNew) {
+      await setDoc(doc(firestore, 'squadre_tornei', item.id), {
+        ...payload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(doc(firestore, 'squadre_tornei', item.id), {
+        ...payload,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, isNew ? OperationType.CREATE : OperationType.UPDATE, `squadre_tornei/${item.id}`);
+  }
+}
+
+export async function deleteSquadraDoc(id: string): Promise<void> {
+  const firestore = ensureDb();
+  try {
+    await deleteDoc(doc(firestore, 'squadre_tornei', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `squadre_tornei/${id}`);
+  }
+}
+
+export async function saveTabelloneDoc(
+  item: Omit<TabelloneTorneo, 'createdAt' | 'updatedAt'>,
+  options?: { isStructureReset?: boolean }
+): Promise<void> {
+  const firestore = ensureDb();
+  const ref = doc(firestore, 'tabelloni_tornei', item.id);
+  try {
+    const existingSnap = await getDoc(ref);
+    if (!existingSnap.exists()) {
+      await setDoc(ref, {
+        disciplina: item.disciplina,
+        totalTeams: item.totalTeams,
+        bracketSize: item.bracketSize,
+        nodes: item.nodes.slice(0, 31),
+        visibile: item.visibile,
+        updatedBy: item.updatedBy,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else if (options?.isStructureReset) {
+      await updateDoc(ref, {
+        totalTeams: item.totalTeams,
+        bracketSize: item.bracketSize,
+        nodes: item.nodes.slice(0, 31),
+        visibile: item.visibile,
+        updatedBy: item.updatedBy,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, {
+        nodes: item.nodes.slice(0, 31),
+        updatedBy: item.updatedBy,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `tabelloni_tornei/${item.id}`);
+  }
+}
+
+export async function deleteTabelloneDoc(id: string): Promise<void> {
+  const firestore = ensureDb();
+  try {
+    await deleteDoc(doc(firestore, 'tabelloni_tornei', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `tabelloni_tornei/${id}`);
+  }
+}
+
 export async function saveImpostazioniDoc(settings: ImpostazioniEvento): Promise<void> {
   const firestore = ensureDb();
   try {
@@ -684,6 +847,25 @@ export async function syncOfficialDocentiAndSeedIfEmpty(staffEmail: string): Pro
     for (const part of INITIAL_PARTITE) {
       batch.set(doc(firestore, 'partite_tornei', part.id), {
         ...part,
+        updatedBy: staffEmail,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      seededCount += 1;
+    }
+    for (const sq of INITIAL_SQUADRE) {
+      batch.set(doc(firestore, 'squadre_tornei', sq.id), {
+        ...sq,
+        updatedBy: staffEmail,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      seededCount += 1;
+    }
+    for (const tab of INITIAL_TABELLONI) {
+      const { id, ...rest } = tab;
+      batch.set(doc(firestore, 'tabelloni_tornei', id), {
+        ...rest,
         updatedBy: staffEmail,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),

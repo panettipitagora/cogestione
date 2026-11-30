@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Gavel,
+  GitBranch,
   ListChecks,
   Maximize2,
   Minus,
@@ -15,22 +16,31 @@ import type {
   GiornoEvento,
   MatchStatus,
   PartitaTorneo,
+  SquadraTorneo,
+  TabelloneTorneo,
   UserProfile,
 } from '../types';
 import { adjustMatchScore, applyAbsoluteScore } from '../utils/tournamentUtils';
 import { RefereeMatchCreator } from './RefereeMatchCreator';
 import { RefereeScoreboardModal } from './RefereeScoreboardModal';
+import { TournamentBracketView } from './TournamentBracketView';
 
 interface RefereeConsoleProps {
   user: UserProfile;
   partite: PartitaTorneo[];
   convocazioni?: ConvocazioneTorneo[];
+  squadre?: SquadraTorneo[];
+  tabelloni?: TabelloneTorneo[];
   defaultDay?: GiornoEvento;
   onSavePartita: (
     partita: Omit<PartitaTorneo, 'createdAt' | 'updatedAt'>,
     isNew: boolean
   ) => Promise<void>;
   onDeletePartita: (id: string) => Promise<void>;
+  onSaveTabellone?: (
+    bracket: Omit<TabelloneTorneo, 'createdAt' | 'updatedAt'>,
+    options?: { isStructureReset?: boolean }
+  ) => Promise<void>;
 }
 
 type StatusFilter = 'tutte' | MatchStatus;
@@ -39,12 +49,15 @@ export const RefereeConsole: React.FC<RefereeConsoleProps> = ({
   user,
   partite,
   convocazioni = [],
+  squadre = [],
+  tabelloni = [],
   defaultDay = 1,
   onSavePartita,
   onDeletePartita,
+  onSaveTabellone,
 }) => {
   const assignedDisciplines = user.arbitroTornei;
-  const [section, setSection] = useState<'partite' | 'nuova'>('partite');
+  const [section, setSection] = useState<'partite' | 'tabellone' | 'nuova'>('partite');
   const [filterDisciplina, setFilterDisciplina] = useState<'Tutte' | Disciplina>('Tutte');
   const [filterStatus, setFilterStatus] = useState<StatusFilter>('tutte');
   const [activeScoreboardId, setActiveScoreboardId] = useState<string | null>(null);
@@ -208,12 +221,12 @@ export const RefereeConsole: React.FC<RefereeConsoleProps> = ({
         </div>
       </section>
 
-      {/* Primary Top Mode Switcher (Tutte le Partite vs + Nuova Partita) */}
-      <div className="grid grid-cols-2 gap-3">
+      {/* Primary Top Mode Switcher (Partite vs Tabellone vs + Nuova Partita) */}
+      <div className="grid grid-cols-3 gap-2 sm:gap-3">
         <button
           type="button"
           onClick={() => setSection('partite')}
-          className={`min-h-[50px] px-4 py-2.5 rounded-2xl font-display font-extrabold text-sm flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+          className={`min-h-[50px] px-2.5 sm:px-4 py-2.5 rounded-2xl font-display font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 sm:gap-2 transition-colors whitespace-nowrap cursor-pointer ${
             section === 'partite'
               ? 'bg-[#09090B] text-white'
               : 'bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50'
@@ -225,15 +238,28 @@ export const RefereeConsole: React.FC<RefereeConsoleProps> = ({
 
         <button
           type="button"
+          onClick={() => setSection('tabellone')}
+          className={`min-h-[50px] px-2.5 sm:px-4 py-2.5 rounded-2xl font-display font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 sm:gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+            section === 'tabellone'
+              ? 'bg-[#09090B] text-white'
+              : 'bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50'
+          }`}
+        >
+          <GitBranch className="w-4 h-4 text-[#FF5500] shrink-0" />
+          <span>Tabellone</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setSection('nuova')}
-          className={`min-h-[50px] px-4 py-2.5 rounded-2xl font-display font-extrabold text-sm flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+          className={`min-h-[50px] px-2.5 sm:px-4 py-2.5 rounded-2xl font-display font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 sm:gap-2 transition-colors whitespace-nowrap cursor-pointer ${
             section === 'nuova'
               ? 'bg-[#FF5500] text-white'
               : 'bg-[#FF5500]/10 border border-[#FF5500]/30 text-[#FF5500] hover:bg-[#FF5500] hover:text-white'
           }`}
         >
           <PlusCircle className="w-4 h-4 shrink-0" />
-          <span>+ Nuova Partita</span>
+          <span>+ Nuova</span>
         </button>
       </div>
 
@@ -243,9 +269,19 @@ export const RefereeConsole: React.FC<RefereeConsoleProps> = ({
           defaultDay={defaultDay}
           partite={effectiveMatches}
           convocazioni={convocazioni}
+          squadre={squadre}
           userEmail={user.email}
           onCreateMatch={handleCreateMatch}
           onCancel={() => setSection('partite')}
+        />
+      ) : section === 'tabellone' ? (
+        <TournamentBracketView
+          tabelloni={tabelloni}
+          squadre={squadre}
+          canEditForDiscipline={(d) => assignedDisciplines.includes(d)}
+          userEmail={user.email}
+          onSaveTabellone={onSaveTabellone}
+          initialDisciplina={assignedDisciplines[0]}
         />
       ) : (
         <section className="space-y-4">
