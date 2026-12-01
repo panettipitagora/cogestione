@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useDeferredValue, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Database,
@@ -109,6 +109,7 @@ export const StaffTeamsTab: React.FC<StaffTeamsTabProps> = ({
 
   // Roster filters for browsing 84+ Distinte teams cleanly
   const [teamSearch, setTeamSearch] = useState('');
+  const deferredTeamSearch = useDeferredValue(teamSearch);
   const [teamSedeFilter, setTeamSedeFilter] = useState<'' | SedeIstituto>('');
   const [teamBandFilter, setTeamBandFilter] = useState<FasciaClassi>('');
   const [syncingDistinte, setSyncingDistinte] = useState(false);
@@ -124,7 +125,7 @@ export const StaffTeamsTab: React.FC<StaffTeamsTabProps> = ({
   );
 
   const filteredDisciplineTeams = useMemo(() => {
-    const q = teamSearch.trim().toLowerCase();
+    const q = deferredTeamSearch.trim().toLowerCase();
     return disciplineTeams.filter((team) => {
       if (teamSedeFilter && getSedeForClasse(team.classe) !== teamSedeFilter) {
         return false;
@@ -140,7 +141,7 @@ export const StaffTeamsTab: React.FC<StaffTeamsTabProps> = ({
         team.membri.some((m) => m.toLowerCase().includes(q))
       );
     });
-  }, [disciplineTeams, teamSearch, teamSedeFilter, teamBandFilter]);
+  }, [disciplineTeams, deferredTeamSearch, teamSedeFilter, teamBandFilter]);
 
   const disciplineBrackets = useMemo(
     () => tabelloni.filter((t) => t.disciplina === selectedDisciplina),

@@ -1,5 +1,6 @@
 import { CLASSI_ISTITUTO, DISCIPLINE } from '../data/schoolData';
 import type {
+  ClausolaConvocazione,
   ConvocazioneTorneo,
   Disciplina,
   GiornoEvento,
@@ -42,12 +43,138 @@ export function groupClassesByYear(classes: string[] = CLASSI_ISTITUTO): ClassYe
     .filter((group) => group.classes.length > 0);
 }
 
+export const SPECIAL_CLAUSOLE_CONVOCAZIONE: Exclude<
+  ClausolaConvocazione,
+  '' | 'Torneo'
+>[] = [
+  'Rappresentante di Istituto',
+  'CapoSdO',
+  'SdO',
+  'Gestore',
+  'Arbitro',
+];
+
+export const CLAUSOLE_CONVOCAZIONE: ClausolaConvocazione[] = [
+  'Torneo',
+  'Rappresentante di Istituto',
+  'Gestore',
+  'Arbitro',
+  'CapoSdO',
+  'SdO',
+];
+
+export function normalizeCallupClausola(
+  raw?: string | null
+): ClausolaConvocazione {
+  const clean = (raw ?? '').trim();
+  if (
+    clean === 'Rappresentante di Istituto' ||
+    clean === 'Gestore' ||
+    clean === 'Arbitro' ||
+    clean === 'CapoSdO' ||
+    clean === 'SdO' ||
+    clean === 'Torneo'
+  ) {
+    return clean;
+  }
+  return '';
+}
+
+export function isSpecialCallupClausola(
+  clausola?: string | null
+): clausola is Exclude<ClausolaConvocazione, '' | 'Torneo'> {
+  return (
+    clausola === 'Rappresentante di Istituto' ||
+    clausola === 'Gestore' ||
+    clausola === 'Arbitro' ||
+    clausola === 'CapoSdO' ||
+    clausola === 'SdO'
+  );
+}
+
+export interface CallupSectionGroup {
+  key: string;
+  title: string;
+  kind: 'clausola' | 'torneo';
+  clausola?: ClausolaConvocazione;
+  disciplina?: Disciplina;
+  squadraNome?: string;
+  items: ConvocazioneTorneo[];
+}
+
+export function groupCallupsBySection(
+  callups: ConvocazioneTorneo[]
+): CallupSectionGroup[] {
+  const groups = new Map<string, CallupSectionGroup>();
+
+  for (const conv of callups) {
+    const clausola = normalizeCallupClausola(conv.clausola);
+    const isSpecial = isSpecialCallupClausola(clausola);
+    const key = isSpecial
+      ? `clausola::${clausola}`
+      : `torneo::${conv.disciplina}::${conv.squadraNome.trim().toLowerCase()}`;
+    const title = isSpecial
+      ? clausola
+      : `${conv.disciplina}${conv.squadraNome.trim() ? ` · ${conv.squadraNome.trim()}` : ''}`;
+
+    const existing = groups.get(key);
+    if (existing) {
+      existing.items.push(conv);
+    } else {
+      groups.set(key, {
+        key,
+        title,
+        kind: isSpecial ? 'clausola' : 'torneo',
+        clausola: isSpecial ? clausola : undefined,
+        disciplina: conv.disciplina,
+        squadraNome: conv.squadraNome,
+        items: [conv],
+      });
+    }
+  }
+
+  const specialOrder = new Map<string, number>(
+    SPECIAL_CLAUSOLE_CONVOCAZIONE.map((c, idx) => [c, idx])
+  );
+
+  return Array.from(groups.values())
+    .map((group) => ({
+      ...group,
+      items: [...group.items].sort(
+        (a, b) =>
+          parseTimeToMinutes(a.oraInizio) - parseTimeToMinutes(b.oraInizio) ||
+          a.studenteNome.localeCompare(b.studenteNome, 'it')
+      ),
+    }))
+    .sort((a, b) => {
+      if (a.kind !== b.kind) {
+        return a.kind === 'clausola' ? -1 : 1;
+      }
+      if (a.kind === 'clausola' && b.kind === 'clausola') {
+        return (
+          (specialOrder.get(a.title) ?? 99) -
+          (specialOrder.get(b.title) ?? 99)
+        );
+      }
+      const startA = parseTimeToMinutes(a.items[0]?.oraInizio ?? '');
+      const startB = parseTimeToMinutes(b.items[0]?.oraInizio ?? '');
+      if (startA !== startB) return startA - startB;
+      return a.title.localeCompare(b.title, 'it');
+    });
+}
+
 export function formatTeacherRollCall(conv: ConvocazioneTorneo): string {
-  return `${conv.studenteNome} è impegnato nel torneo di ${conv.disciplina} dalle ore ${conv.oraInizio} alle ore ${conv.oraFine}`;
+  const ruolo = isSpecialCallupClausola(conv.clausola)
+    ? conv.clausola
+    : `torneo di ${conv.disciplina}`;
+  return `${conv.studenteNome} — ${ruolo} (${conv.oraInizio}–${conv.oraFine})`;
 }
 
 export function formatStudentCallupSummary(conv: ConvocazioneTorneo): string {
-  return `${conv.studenteNome} (${conv.classe}) è impegnato nel torneo di ${conv.disciplina} dalle ore ${conv.oraInizio} alle ore ${conv.oraFine} - ${conv.campo}`;
+  const ruolo = isSpecialCallupClausola(conv.clausola)
+    ? conv.clausola
+    : `torneo di ${conv.disciplina}`;
+  return `${conv.studenteNome} (${conv.classe}) — ${ruolo} · ${conv.oraInizio}–${conv.oraFine} · ${conv.campo}`;
 }
 
 export function parseTimeToMinutes(hhmm: string): number {
@@ -166,7 +293,7 @@ export function applyAbsoluteScore(
   };
 }
 
-export const MAX_VOLLEY_SETS = 3;
+export const MAX_VOLLEY_SETS = 15;
 
 function clampVolleyPoint(value: number): number {
   return Number.isFinite(value) ? Math.max(0, Math.min(99, Math.floor(value))) : 0;
@@ -174,7 +301,7 @@ function clampVolleyPoint(value: number): number {
 
 export function normalizeVolleySets(
   match: Pick<PartitaTorneo, 'punteggioA' | 'punteggioB' | 'sets' | 'setCorrente'>
-): { sets: VolleySetScore[]; setCorrente: 1 | 2 | 3 } {
+): { sets: VolleySetScore[]; setCorrente: number } {
   const rawSets =
     Array.isArray(match.sets) && match.sets.length > 0
       ? match.sets.slice(0, MAX_VOLLEY_SETS).map((s) => ({
@@ -189,7 +316,7 @@ export function normalizeVolleySets(
         ];
 
   const rawCur = Number.isFinite(match.setCorrente) ? Math.floor(match.setCorrente as number) : 1;
-  const clampedCur = Math.max(1, Math.min(rawSets.length, rawCur)) as 1 | 2 | 3;
+  const clampedCur = Math.max(1, Math.min(rawSets.length, rawCur));
 
   return {
     sets: rawSets,
@@ -285,7 +412,7 @@ export function addVolleySet(match: PartitaTorneo): PartitaTorneo {
     };
   }
   const nextSets: VolleySetScore[] = [...sets, { a: 0, b: 0 }];
-  const nextCur = nextSets.length as 1 | 2 | 3;
+  const nextCur = nextSets.length;
   const overall = computeVolleyOverallScore(nextSets, match.stato);
   return {
     ...match,
@@ -311,7 +438,7 @@ export function removeLastVolleySet(match: PartitaTorneo): PartitaTorneo {
     };
   }
   const nextSets = sets.slice(0, sets.length - 1);
-  const nextCur = Math.min(setCorrente, nextSets.length) as 1 | 2 | 3;
+  const nextCur = Math.min(setCorrente, nextSets.length);
   const overall = computeVolleyOverallScore(nextSets, match.stato);
   return {
     ...match,
@@ -328,7 +455,7 @@ export function selectVolleyActiveSet(
   targetSetNumber: number
 ): PartitaTorneo {
   const { sets } = normalizeVolleySets(match);
-  const nextCur = Math.max(1, Math.min(sets.length, Math.floor(targetSetNumber))) as 1 | 2 | 3;
+  const nextCur = Math.max(1, Math.min(sets.length, Math.floor(targetSetNumber)));
   return {
     ...match,
     sets,

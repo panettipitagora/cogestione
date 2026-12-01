@@ -31,6 +31,7 @@ import type {
   DocenteRecord,
   GaraOlimpiadi,
   ImpostazioniEvento,
+  LimBroadcast,
   PartitaTorneo,
   PreRole,
   SedeIstituto,
@@ -46,6 +47,8 @@ import {
   normalizeImpostazioniEvento,
   resolveStatoEvento,
 } from '../utils/eventConfigUtils';
+import { DEFAULT_LIM_BROADCAST } from '../utils/limBroadcastUtils';
+import { MAX_VOLLEY_SETS, normalizeCallupClausola } from '../utils/tournamentUtils';
 
 function ensureDb() {
   if (!db) {
@@ -78,6 +81,32 @@ export function subscribePublicImpostazioni(
   );
 }
 
+export function normalizeLimBroadcast(
+  raw: Partial<LimBroadcast> | undefined | null
+): LimBroadcast {
+  const scope =
+    raw?.targetScope === 'classi' ||
+    raw?.targetScope === 'laboratori' ||
+    raw?.targetScope === 'specific_classes' ||
+    raw?.targetScope === 'all'
+      ? raw.targetScope
+      : 'all';
+  return {
+    id: 'corrente',
+    targetScope: scope,
+    targetClasses: Array.isArray(raw?.targetClasses)
+      ? raw.targetClasses.filter((c): c is string => typeof c === 'string').slice(0, 47)
+      : [],
+    suonoNonce: Number.isFinite(raw?.suonoNonce) ? Math.max(0, Math.floor(raw!.suonoNonce!)) : 0,
+    urgenzaAttiva: Boolean(raw?.urgenzaAttiva),
+    urgenzaTitolo: (raw?.urgenzaTitolo ?? '').toString().slice(0, 120),
+    urgenzaTesto: (raw?.urgenzaTesto ?? '').toString().slice(0, 400),
+    visibile: raw?.visibile !== false,
+    updatedBy: (raw?.updatedBy ?? DEFAULT_LIM_BROADCAST.updatedBy).toString().slice(0, 160),
+    ...(raw?.updatedAt ? { updatedAt: raw.updatedAt } : {}),
+  };
+}
+
 export function subscribeLimEventData(handlers: {
   onAttivita: (items: AttivitaClasse[]) => void;
   onConvocazioni: (items: ConvocazioneTorneo[]) => void;
@@ -86,6 +115,7 @@ export function subscribeLimEventData(handlers: {
   onTabelloni: (items: TabelloneTorneo[]) => void;
   onOlimpiadiGare?: (items: GaraOlimpiadi[]) => void;
   onImpostazioni: (settings: ImpostazioniEvento) => void;
+  onLimBroadcast?: (broadcast: LimBroadcast) => void;
 }): Unsubscribe[] {
   const firestore = ensureDb();
   const unsubs: Unsubscribe[] = [];
@@ -192,6 +222,26 @@ export function subscribeLimEventData(handlers: {
     subscribePublicImpostazioni(handlers.onImpostazioni)
   );
 
+  if (handlers.onLimBroadcast) {
+    unsubs.push(
+      onSnapshot(
+        doc(firestore, 'lim_broadcasts', 'corrente'),
+        (snap) => {
+          if (snap.exists()) {
+            handlers.onLimBroadcast?.(
+              normalizeLimBroadcast(snap.data() as Partial<LimBroadcast>)
+            );
+          } else {
+            handlers.onLimBroadcast?.(DEFAULT_LIM_BROADCAST);
+          }
+        },
+        (error) => {
+          console.warn('Lettura LIM broadcast non riuscita:', error);
+        }
+      )
+    );
+  }
+
   return unsubs;
 }
 
@@ -203,6 +253,7 @@ export function subscribeEventData(handlers: {
   onTabelloni: (items: TabelloneTorneo[]) => void;
   onOlimpiadiGare?: (items: GaraOlimpiadi[]) => void;
   onImpostazioni: (settings: ImpostazioniEvento) => void;
+  onLimBroadcast?: (broadcast: LimBroadcast) => void;
   onDocenti: (items: DocenteRecord[]) => void;
 }): Unsubscribe[] {
   const firestore = ensureDb();
@@ -310,6 +361,26 @@ export function subscribeEventData(handlers: {
       (error) => handleFirestoreError(error, OperationType.GET, 'impostazioni/evento')
     )
   );
+
+  if (handlers.onLimBroadcast) {
+    unsubs.push(
+      onSnapshot(
+        doc(firestore, 'lim_broadcasts', 'corrente'),
+        (snap) => {
+          if (snap.exists()) {
+            handlers.onLimBroadcast?.(
+              normalizeLimBroadcast(snap.data() as Partial<LimBroadcast>)
+            );
+          } else {
+            handlers.onLimBroadcast?.(DEFAULT_LIM_BROADCAST);
+          }
+        },
+        (error) => {
+          console.warn('Lettura broadcast LIM non riuscita:', error);
+        }
+      )
+    );
+  }
 
   unsubs.push(
     onSnapshot(
@@ -560,34 +631,32 @@ export async function saveConvocazioneDoc(
   isNew: boolean
 ): Promise<void> {
   const firestore = ensureDb();
+  const safeClausola = normalizeCallupClausola(item.clausola);
+  const safeNote = (item.note ?? '').trim().slice(0, 300);
   try {
+    const basePayload = {
+      studenteNome: item.studenteNome.trim().slice(0, 120),
+      classe: item.classe.trim().slice(0, 20),
+      squadraNome: (item.squadraNome.trim() || safeClausola || 'Torneo').slice(0, 80),
+      disciplina: item.disciplina,
+      clausola: safeClausola,
+      note: safeNote,
+      giorno: item.giorno,
+      oraInizio: item.oraInizio,
+      oraFine: item.oraFine,
+      campo: item.campo.trim().slice(0, 100),
+      visibile: item.visibile,
+      updatedBy: item.updatedBy,
+    };
     if (isNew) {
       await setDoc(doc(firestore, 'convocazioni_tornei', item.id), {
-        studenteNome: item.studenteNome,
-        classe: item.classe,
-        squadraNome: item.squadraNome,
-        disciplina: item.disciplina,
-        giorno: item.giorno,
-        oraInizio: item.oraInizio,
-        oraFine: item.oraFine,
-        campo: item.campo,
-        visibile: item.visibile,
-        updatedBy: item.updatedBy,
+        ...basePayload,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     } else {
       await updateDoc(doc(firestore, 'convocazioni_tornei', item.id), {
-        studenteNome: item.studenteNome,
-        classe: item.classe,
-        squadraNome: item.squadraNome,
-        disciplina: item.disciplina,
-        giorno: item.giorno,
-        oraInizio: item.oraInizio,
-        oraFine: item.oraFine,
-        campo: item.campo,
-        visibile: item.visibile,
-        updatedBy: item.updatedBy,
+        ...basePayload,
         updatedAt: serverTimestamp(),
       });
     }
@@ -605,14 +674,20 @@ export async function deleteConvocazioneDoc(id: string): Promise<void> {
   }
 }
 
-export async function savePartitaDoc(
+const matchWriteQueues = new Map<string, Promise<void>>();
+const pendingMatchUpdates = new Map<
+  string,
+  { item: Omit<PartitaTorneo, 'createdAt' | 'updatedAt'>; isNew: boolean }
+>();
+
+async function performSavePartitaDoc(
   item: Omit<PartitaTorneo, 'createdAt' | 'updatedAt'>,
   isNew: boolean
 ): Promise<void> {
   const firestore = ensureDb();
   const normalizedSets =
     Array.isArray(item.sets) && item.sets.length > 0
-      ? item.sets.slice(0, 3).map((s) => ({
+      ? item.sets.slice(0, MAX_VOLLEY_SETS).map((s) => ({
           a: Math.max(0, Math.min(99, Math.floor(Number(s?.a) || 0))),
           b: Math.max(0, Math.min(99, Math.floor(Number(s?.b) || 0))),
         }))
@@ -640,7 +715,10 @@ export async function savePartitaDoc(
   if (normalizedSets) {
     payload.sets = normalizedSets;
     const rawSet = Math.floor(Number(item.setCorrente) || 1);
-    payload.setCorrente = Math.max(1, Math.min(3, Math.min(normalizedSets.length, rawSet)));
+    payload.setCorrente = Math.max(
+      1,
+      Math.min(MAX_VOLLEY_SETS, Math.min(normalizedSets.length, rawSet))
+    );
   } else if (item.disciplina === 'Pallavolo' && isNew) {
     payload.sets = [{ a: 0, b: 0 }];
     payload.setCorrente = 1;
@@ -661,6 +739,37 @@ export async function savePartitaDoc(
   } catch (error) {
     handleFirestoreError(error, isNew ? OperationType.CREATE : OperationType.UPDATE, `partite_tornei/${item.id}`);
   }
+}
+
+export async function savePartitaDoc(
+  item: Omit<PartitaTorneo, 'createdAt' | 'updatedAt'>,
+  isNew: boolean
+): Promise<void> {
+  // Coalesce burst writes per match id so rapid referee taps serialize cleanly without stale overwrites
+  if (isNew) {
+    return performSavePartitaDoc(item, true);
+  }
+  const existingQueue = matchWriteQueues.get(item.id);
+  pendingMatchUpdates.set(item.id, { item, isNew: false });
+
+  if (existingQueue) {
+    return existingQueue;
+  }
+
+  const runLoop = (async () => {
+    try {
+      while (pendingMatchUpdates.has(item.id)) {
+        const next = pendingMatchUpdates.get(item.id)!;
+        pendingMatchUpdates.delete(item.id);
+        await performSavePartitaDoc(next.item, next.isNew);
+      }
+    } finally {
+      matchWriteQueues.delete(item.id);
+    }
+  })();
+
+  matchWriteQueues.set(item.id, runLoop);
+  return runLoop;
 }
 
 export async function deletePartitaDoc(id: string): Promise<void> {
@@ -720,7 +829,7 @@ export async function deleteSquadraDoc(id: string): Promise<void> {
 
 export async function saveTabelloneDoc(
   item: Omit<TabelloneTorneo, 'createdAt' | 'updatedAt'>,
-  options?: { isStructureReset?: boolean }
+  options?: { isStructureReset?: boolean; knownExists?: boolean }
 ): Promise<void> {
   const firestore = ensureDb();
   const ref = doc(firestore, 'tabelloni_tornei', item.id);
@@ -728,8 +837,12 @@ export async function saveTabelloneDoc(
   const safeSede = item.sede ?? '';
   const safeFascia = item.fascia ?? '';
   try {
-    const existingSnap = await getDoc(ref);
-    if (!existingSnap.exists()) {
+    const exists =
+      options?.knownExists !== undefined
+        ? options.knownExists
+        : (await getDoc(ref)).exists();
+
+    if (!exists) {
       await setDoc(ref, {
         disciplina: item.disciplina,
         titolo: safeTitolo,
@@ -840,6 +953,31 @@ export async function saveImpostazioniDoc(settings: ImpostazioniEvento): Promise
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'impostazioni/evento');
+  }
+}
+
+export async function saveLimBroadcastDoc(
+  broadcast: LimBroadcast,
+  staffEmail: string
+): Promise<void> {
+  const firestore = ensureDb();
+  const safeClasses = Array.isArray(broadcast.targetClasses)
+    ? broadcast.targetClasses.filter((c) => typeof c === 'string' && c.trim().length >= 2).slice(0, 47)
+    : [];
+  try {
+    await setDoc(doc(firestore, 'lim_broadcasts', 'corrente'), {
+      targetScope: broadcast.targetScope,
+      targetClasses: safeClasses,
+      suonoNonce: Math.max(0, Math.floor(Number(broadcast.suonoNonce) || 0)),
+      urgenzaAttiva: Boolean(broadcast.urgenzaAttiva),
+      urgenzaTitolo: (broadcast.urgenzaTitolo ?? '').trim().slice(0, 120),
+      urgenzaTesto: (broadcast.urgenzaTesto ?? '').trim().slice(0, 400),
+      visibile: true,
+      updatedBy: staffEmail.trim().toLowerCase().slice(0, 160),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'lim_broadcasts/corrente');
   }
 }
 

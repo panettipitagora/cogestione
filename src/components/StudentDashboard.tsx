@@ -12,11 +12,11 @@ import type {
   UserProfile,
 } from '../types';
 import {
-  formatStudentCallupSummary,
   getActivityLiveState,
   getActivityPastelClass,
   sortByStartTime,
 } from '../utils/tournamentUtils';
+import { CallupsGroupedList } from './CallupsGroupedList';
 import { LiveScoreboard } from './LiveScoreboard';
 import { TournamentBracketView } from './TournamentBracketView';
 
@@ -270,43 +270,10 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                 <Users className="w-4 h-4 text-[#FF5500] shrink-0" />
               </div>
 
-              {classCallups.length === 0 ? (
-                <div className="py-8 text-center text-sm text-zinc-500">
-                  Nessuno studente della {user.classe} risulta convocato nei tornei per il Giorno {selectedDay}.
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {classCallups.map((conv) => {
-                    const status = getActivityLiveState(conv.oraInizio, conv.oraFine);
-                    return (
-                      <div
-                        key={conv.id}
-                        className={`rounded-xl border p-4 space-y-2 ${
-                          status === 'in_corso'
-                            ? 'surface-active-orange border-[#FF5500]/50'
-                            : 'bg-[#F8FAFC] border-zinc-200'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-display font-bold text-[#FF5500]">
-                            {conv.disciplina} · {conv.squadraNome}
-                          </span>
-                          <span
-                            className={`text-[11px] font-display font-bold uppercase tracking-wider ${
-                              status === 'in_corso' ? 'text-[#FF5500]' : 'text-zinc-500'
-                            }`}
-                          >
-                            {status === 'in_corso' ? 'In corso ora' : 'In programma'}
-                          </span>
-                        </div>
-                        <p className="text-sm font-medium text-[#09090B] leading-snug">
-                          {formatStudentCallupSummary(conv)}
-                        </p>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+              <CallupsGroupedList
+                callups={classCallups}
+                emptyText={`Nessuno studente della ${user.classe} risulta convocato nei tornei o ruoli per il Giorno ${selectedDay}.`}
+              />
             </section>
           </div>
         </div>

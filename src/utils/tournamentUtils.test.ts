@@ -14,6 +14,7 @@ import {
   getActivityLiveState,
   getActivityPastelClass,
   getFieldPresetsForDiscipline,
+  groupCallupsBySection,
   groupClassesByYear,
   matchesTeacherSearch,
   MAX_VOLLEY_SETS,
@@ -49,7 +50,7 @@ test('groupClassesByYear groups all 47 classes into 5 years and filters empty gr
   assert.equal(panettiGrouped.reduce((sum, g) => sum + g.classes.length, 0), 35);
 });
 
-test('roll call and student callup formatters produce exact required phrasing', () => {
+test('roll call, student callup formatters, and groupCallupsBySection handle clausole and sections cleanly', () => {
   const conv: ConvocazioneTorneo = {
     id: 'c1',
     studenteNome: 'Mario Rossi',
@@ -65,12 +66,46 @@ test('roll call and student callup formatters produce exact required phrasing', 
   };
   assert.equal(
     formatTeacherRollCall(conv),
-    'Mario Rossi è impegnato nel torneo di Calcio dalle ore 10:30 alle ore 11:45'
+    'Mario Rossi — torneo di Calcio (10:30–11:45)'
   );
   assert.equal(
     formatStudentCallupSummary(conv),
-    'Mario Rossi (4 ITIA_A) è impegnato nel torneo di Calcio dalle ore 10:30 alle ore 11:45 - Campo A'
+    'Mario Rossi (4 ITIA_A) — torneo di Calcio · 10:30–11:45 · Campo A'
   );
+
+  const grouped = groupCallupsBySection([
+    conv,
+    {
+      ...conv,
+      id: 'c2',
+      studenteNome: 'Luca Bianchi',
+      oraInizio: '09:30',
+      clausola: 'CapoSdO',
+      note: 'Servizio piano terra',
+    },
+    {
+      ...conv,
+      id: 'c3',
+      studenteNome: 'Anna Verdi',
+      oraInizio: '08:30',
+      clausola: 'Rappresentante di Istituto',
+    },
+    {
+      ...conv,
+      id: 'c4',
+      studenteNome: 'Paolo Neri',
+      oraInizio: '10:15',
+      clausola: 'SdO',
+    },
+  ]);
+
+  assert.equal(grouped.length, 4);
+  assert.equal(grouped[0].title, 'Rappresentante di Istituto');
+  assert.equal(grouped[1].title, 'CapoSdO');
+  assert.equal(grouped[1].items[0].note, 'Servizio piano terra');
+  assert.equal(grouped[2].title, 'SdO');
+  assert.equal(grouped[3].kind, 'torneo');
+  assert.equal(grouped[3].title, 'Calcio · Real Panetti');
 });
 
 test('getActivityLiveState identifies in_corso, in_programma, and conclusa', () => {
@@ -356,7 +391,7 @@ test('FASI_TORNEO starts from Ottavi di Finale and excludes group stages (Girone
   ]);
 });
 
-test('Pallavolo multi-set helpers manage up to 3 sets, track active set, and compute sets won accurately', () => {
+test('Pallavolo multi-set helpers support flexible sets beyond 3 at referee discretion and compute sets won accurately', () => {
   const baseVolley: PartitaTorneo = {
     id: 'v_1',
     disciplina: 'Pallavolo',
@@ -390,7 +425,7 @@ test('Pallavolo multi-set helpers manage up to 3 sets, track active set, and com
   assert.equal(m.punteggioA, 1);
   assert.equal(m.punteggioB, 0);
 
-  // Set points in Set 2 (18-25) -> while live, Set 2 is still in progress until Set 3 or conclusa
+  // Set points in Set 2 (18-25)
   m = setVolleySetAbsoluteScore(m, 'A', 18);
   m = setVolleySetAbsoluteScore(m, 'B', 25);
   assert.deepEqual(m.sets, [
@@ -398,35 +433,47 @@ test('Pallavolo multi-set helpers manage up to 3 sets, track active set, and com
     { a: 18, b: 25 },
   ]);
 
-  // Add Set 3 (tie-break) -> Set 2 becomes completed -> 1-1 in sets
+  // Add Set 3 and Set 4 freely (referee discretion beyond 3 sets!)
   m = addVolleySet(m);
-  assert.equal(m.sets?.length, MAX_VOLLEY_SETS);
+  assert.equal(m.sets?.length, 3);
   assert.equal(m.setCorrente, 3);
   assert.equal(m.punteggioA, 1);
   assert.equal(m.punteggioB, 1);
 
-  // Adding a 4th set is capped at MAX_VOLLEY_SETS (3)
-  const capped = addVolleySet(m);
-  assert.equal(capped.sets?.length, 3);
+  m = setVolleySetAbsoluteScore(m, 'A', 25);
+  m = setVolleySetAbsoluteScore(m, 'B', 21);
+  m = addVolleySet(m);
+  assert.equal(m.sets?.length, 4);
+  assert.equal(m.setCorrente, 4);
+  assert.equal(m.punteggioA, 2);
+  assert.equal(m.punteggioB, 1);
 
-  // Switching to Set 1 and editing keeps Set 3 intact; negative/99 bounds enforced
+  // Add Set 5 (e.g. best-of-5 final)
+  m = setVolleySetAbsoluteScore(m, 'A', 20);
+  m = setVolleySetAbsoluteScore(m, 'B', 25);
+  m = addVolleySet(m);
+  assert.equal(m.sets?.length, 5);
+  assert.equal(m.setCorrente, 5);
+  assert.equal(m.punteggioA, 2);
+  assert.equal(m.punteggioB, 2);
+
+  // Score Set 5 (15-11) and mark Conclusa -> 3-2 overall sets
+  m = setVolleySetAbsoluteScore(m, 'A', 15);
+  m = setVolleySetAbsoluteScore(m, 'B', 11);
+  m = syncVolleyStatusChange(m, 'conclusa');
+  assert.equal(m.punteggioA, 3);
+  assert.equal(m.punteggioB, 2);
+  assert.deepEqual(computeVolleyOverallScore(m.sets!, 'conclusa'), { punteggioA: 3, punteggioB: 2 });
+
+  // Switching to Set 1 and editing keeps other sets intact; negative/99 bounds enforced
   m = selectVolleyActiveSet(m, 1);
   assert.equal(m.setCorrente, 1);
   assert.equal(adjustVolleySetScore(setVolleySetAbsoluteScore(m, 'A', 0), 'A', -5).sets?.[0].a, 0);
 
-  // Score tie-break Set 3 (15-11) and mark Conclusa -> 2-1 overall sets
-  m = selectVolleyActiveSet(m, 3);
-  m = setVolleySetAbsoluteScore(m, 'A', 15);
-  m = setVolleySetAbsoluteScore(m, 'B', 11);
-  m = syncVolleyStatusChange(m, 'conclusa');
-  assert.equal(m.punteggioA, 2);
-  assert.equal(m.punteggioB, 1);
-  assert.deepEqual(computeVolleyOverallScore(m.sets!, 'conclusa'), { punteggioA: 2, punteggioB: 1 });
-
-  // Removing Set 3 clamps setCorrente back to 2 and reverts to 2-set state
+  // Removing Set 5 reverts to 4 sets cleanly; cap stays safe at MAX_VOLLEY_SETS (15)
   const afterRemove = removeLastVolleySet(m);
-  assert.equal(afterRemove.sets?.length, 2);
-  assert.equal(afterRemove.setCorrente, 2);
+  assert.equal(afterRemove.sets?.length, 4);
+  assert.ok(MAX_VOLLEY_SETS >= 15);
 });
 
 test('Official 2026 Distinte seed loads all 84 teams without preset brackets, matches, or callups', () => {

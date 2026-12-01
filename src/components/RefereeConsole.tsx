@@ -541,7 +541,7 @@ export const RefereeConsole: React.FC<RefereeConsoleProps> = ({
                       })}
                     </div>
 
-                    {/* Volleyball Multi-Set Switcher (Up to 3 Sets) */}
+                    {/* Volleyball Multi-Set Switcher (Flexible at Referee Discretion) */}
                     {isVolley && volleyState && (
                       <div className="flex flex-wrap items-center justify-between gap-2 bg-[#F8FAFC] border border-zinc-200 rounded-xl px-2.5 py-2">
                         <div className="flex items-center gap-1.5 flex-wrap">

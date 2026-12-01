@@ -25,9 +25,11 @@ import type {
   TabelloneTorneo,
 } from '../types';
 import {
+  addBracketNode,
   filterTeamsForBracket,
   generateEliminationBracket,
   getBracketDisplayTitle,
+  getRoundLabel,
   PALLAVOLO_BRACKET_PRESETS,
   removeBracketNode,
   updateBracketNode,
@@ -164,6 +166,22 @@ export const TournamentBracketView: React.FC<TournamentBracketViewProps> = React
   const [draftCampo, setDraftCampo] = useState<string>('Campo Centrale');
   const [saving, setSaving] = useState(false);
 
+  // Staff-only "+ Aggiungi Blocco" modal state
+  const [showAddBlockModal, setShowAddBlockModal] = useState(false);
+  const [newBlockRoundIndex, setNewBlockRoundIndex] = useState<number>(0);
+  const [newBlockSlotA, setNewBlockSlotA] = useState<BracketSlot>({
+    squadraNome: 'Da definire',
+    classe: '',
+  });
+  const [newBlockSlotB, setNewBlockSlotB] = useState<BracketSlot>({
+    squadraNome: 'Da definire',
+    classe: '',
+  });
+  const [newBlockGiorno, setNewBlockGiorno] = useState<GiornoEvento>(1);
+  const [newBlockOra, setNewBlockOra] = useState<string>('10:00');
+  const [newBlockCampo, setNewBlockCampo] = useState<string>('Campo Centrale');
+  const [newBlockFase, setNewBlockFase] = useState<string>('');
+
   const disciplineTeams = useMemo(
     () => squadre.filter((s) => s.disciplina === selectedDisciplina),
     [squadre, selectedDisciplina]
@@ -257,6 +275,68 @@ export const TournamentBracketView: React.FC<TournamentBracketViewProps> = React
       setDraftSlotA(nextSlot);
     } else {
       setDraftSlotB(nextSlot);
+    }
+  };
+
+  const applyPresetToNewSlot = (side: 'A' | 'B', value: string) => {
+    let nextSlot: BracketSlot;
+    if (value === '__BYE__') {
+      nextSlot = { squadraNome: 'BYE', classe: '', isBye: true };
+    } else if (value === '__TBD__' || !value) {
+      nextSlot = { squadraNome: 'Da definire', classe: '', isBye: false };
+    } else {
+      const team = disciplineTeams.find((t) => t.id === value);
+      if (!team) return;
+      nextSlot = {
+        teamId: team.id,
+        squadraNome: team.nomeSquadra,
+        classe: team.classe,
+        isBye: false,
+      };
+    }
+
+    if (side === 'A') {
+      setNewBlockSlotA(nextSlot);
+    } else {
+      setNewBlockSlotB(nextSlot);
+    }
+  };
+
+  const openAddBlockModal = () => {
+    if (!allowStaffDelete || !activeBracket) return;
+    setNewBlockRoundIndex(0);
+    setNewBlockSlotA({ squadraNome: 'Da definire', classe: '' });
+    setNewBlockSlotB({ squadraNome: 'Da definire', classe: '' });
+    setNewBlockGiorno(1);
+    setNewBlockOra('10:00');
+    setNewBlockCampo('Campo Centrale');
+    setNewBlockFase('');
+    setShowAddBlockModal(true);
+  };
+
+  const handleConfirmAddBlock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!allowStaffDelete || !activeBracket || !onSaveTabellone) return;
+    if (activeBracket.nodes.length >= 63) return;
+    setSaving(true);
+    try {
+      const updated = addBracketNode(
+        activeBracket,
+        {
+          roundIndex: newBlockRoundIndex,
+          slotA: newBlockSlotA,
+          slotB: newBlockSlotB,
+          giorno: newBlockGiorno,
+          oraInizio: newBlockOra,
+          campo: newBlockCampo.trim() || 'Campo Centrale',
+          fase: newBlockFase.trim() || undefined,
+        },
+        userEmail
+      );
+      await onSaveTabellone(updated, { isStructureReset: true });
+      setShowAddBlockModal(false);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -402,6 +482,17 @@ export const TournamentBracketView: React.FC<TournamentBracketViewProps> = React
               <span className="text-xs font-mono text-zinc-600 tabular-nums">
                 {activeBracket.totalTeams} squadre · Tabellone a {activeBracket.bracketSize}
               </span>
+              {allowStaffDelete && (
+                <button
+                  type="button"
+                  disabled={saving || activeBracket.nodes.length >= 63}
+                  onClick={openAddBlockModal}
+                  className="min-h-[34px] px-3 py-1 rounded-lg bg-[#FF5500] hover:bg-[#FF7A00] disabled:opacity-45 text-white text-xs font-display font-bold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Aggiungi Blocco</span>
+                </button>
+              )}
               {allowStaffDelete && onDeleteTabellone && (
                 confirmDeleteBracketId === activeBracket.id ? (
                   <div className="inline-flex items-center gap-1.5 bg-red-50 border border-red-200 rounded-lg px-2 py-1">
@@ -1340,6 +1431,247 @@ export const TournamentBracketView: React.FC<TournamentBracketViewProps> = React
                     {saving ? 'Salvataggio...' : 'Salva Blocco in Tempo Reale'}
                   </button>
                 </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {/* Staff-Only Add Block Modal */}
+      {showAddBlockModal && activeBracket && allowStaffDelete && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="bracket-add-block-title"
+        >
+          <div className="bg-white border border-zinc-200 rounded-2xl max-w-xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-xl">
+            <div className="bg-[#09090B] text-white px-5 py-4 flex items-center justify-between gap-3 shrink-0">
+              <div>
+                <p className="text-[11px] font-display font-bold uppercase tracking-wider text-[#FF7A00]">
+                  {selectedDisciplina} · {getBracketDisplayTitle(activeBracket)}
+                </p>
+                <h3 id="bracket-add-block-title" className="font-display text-lg font-extrabold">
+                  Aggiungi Nuovo Blocco al Tabellone
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAddBlockModal(false)}
+                aria-label="Chiudi aggiungi blocco"
+                className="min-h-[40px] min-w-[40px] rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmAddBlock} className="p-5 overflow-y-auto space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="new-block-round" className="block text-xs font-semibold text-zinc-700 mb-1">
+                    Turno / Colonna Tabellone
+                  </label>
+                  <select
+                    id="new-block-round"
+                    value={newBlockRoundIndex}
+                    onChange={(e) => setNewBlockRoundIndex(Number(e.target.value))}
+                    className="w-full min-h-[40px] px-2.5 py-1.5 rounded-lg border border-zinc-300 text-xs font-semibold"
+                  >
+                    {Array.from(
+                      { length: Math.max(1, Math.log2(activeBracket.bracketSize || 2)) },
+                      (_, r) => {
+                        const totalR = Math.max(1, Math.log2(activeBracket.bracketSize || 2));
+                        return (
+                          <option key={r} value={r}>
+                            {getRoundLabel(r, totalR)}
+                          </option>
+                        );
+                      }
+                    )}
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="new-block-fase" className="block text-xs font-semibold text-zinc-700 mb-1">
+                    Etichetta Fase (opzionale)
+                  </label>
+                  <input
+                    id="new-block-fase"
+                    type="text"
+                    value={newBlockFase}
+                    onChange={(e) => setNewBlockFase(e.target.value)}
+                    placeholder="Auto dal turno selezionato"
+                    className="w-full min-h-[40px] px-2.5 py-1.5 rounded-lg border border-zinc-300 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* New Block Slot A */}
+                <div className="bg-[#F8FAFC] border border-zinc-200 rounded-xl p-3 space-y-2">
+                  <label htmlFor="new-slot-a" className="block text-xs font-display font-extrabold text-[#09090B]">
+                    Squadra A
+                  </label>
+                  <select
+                    id="new-slot-a"
+                    value={newBlockSlotA.isBye ? '__BYE__' : newBlockSlotA.teamId ?? ''}
+                    onChange={(e) => applyPresetToNewSlot('A', e.target.value)}
+                    className="w-full min-h-[38px] px-2 py-1 rounded-lg border border-zinc-300 bg-white text-xs font-semibold"
+                  >
+                    <option value="">Scegli squadra registrata...</option>
+                    {matchingBracketTeams.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.nomeSquadra} ({t.classe})
+                      </option>
+                    ))}
+                    <option value="__BYE__">BYE (Passa il turno)</option>
+                    <option value="__TBD__">Da definire</option>
+                  </select>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <input
+                      type="text"
+                      aria-label="Nome Nuova Squadra A"
+                      value={newBlockSlotA.squadraNome}
+                      onChange={(e) =>
+                        setNewBlockSlotA({
+                          ...newBlockSlotA,
+                          teamId: undefined,
+                          isBye: e.target.value.trim().toUpperCase() === 'BYE',
+                          squadraNome: e.target.value,
+                        })
+                      }
+                      className="col-span-2 min-h-[38px] px-2 py-1 rounded-lg border border-zinc-300 bg-white text-xs"
+                    />
+                    <select
+                      aria-label="Classe Nuova Squadra A"
+                      value={newBlockSlotA.classe}
+                      onChange={(e) =>
+                        setNewBlockSlotA({ ...newBlockSlotA, classe: e.target.value })
+                      }
+                      className="min-h-[38px] px-1.5 py-1 rounded-lg border border-zinc-300 bg-white text-xs font-mono"
+                    >
+                      <option value="">Cl.</option>
+                      {CLASSI_ISTITUTO.map((cls) => (
+                        <option key={cls} value={cls}>
+                          {cls}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* New Block Slot B */}
+                <div className="bg-[#F8FAFC] border border-zinc-200 rounded-xl p-3 space-y-2">
+                  <label htmlFor="new-slot-b" className="block text-xs font-display font-extrabold text-[#09090B]">
+                    Squadra B
+                  </label>
+                  <select
+                    id="new-slot-b"
+                    value={newBlockSlotB.isBye ? '__BYE__' : newBlockSlotB.teamId ?? ''}
+                    onChange={(e) => applyPresetToNewSlot('B', e.target.value)}
+                    className="w-full min-h-[38px] px-2 py-1 rounded-lg border border-zinc-300 bg-white text-xs font-semibold"
+                  >
+                    <option value="">Scegli squadra registrata...</option>
+                    {matchingBracketTeams.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.nomeSquadra} ({t.classe})
+                      </option>
+                    ))}
+                    <option value="__BYE__">BYE (Passa il turno)</option>
+                    <option value="__TBD__">Da definire</option>
+                  </select>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <input
+                      type="text"
+                      aria-label="Nome Nuova Squadra B"
+                      value={newBlockSlotB.squadraNome}
+                      onChange={(e) =>
+                        setNewBlockSlotB({
+                          ...newBlockSlotB,
+                          teamId: undefined,
+                          isBye: e.target.value.trim().toUpperCase() === 'BYE',
+                          squadraNome: e.target.value,
+                        })
+                      }
+                      className="col-span-2 min-h-[38px] px-2 py-1 rounded-lg border border-zinc-300 bg-white text-xs"
+                    />
+                    <select
+                      aria-label="Classe Nuova Squadra B"
+                      value={newBlockSlotB.classe}
+                      onChange={(e) =>
+                        setNewBlockSlotB({ ...newBlockSlotB, classe: e.target.value })
+                      }
+                      className="min-h-[38px] px-1.5 py-1 rounded-lg border border-zinc-300 bg-white text-xs font-mono"
+                    >
+                      <option value="">Cl.</option>
+                      {CLASSI_ISTITUTO.map((cls) => (
+                        <option key={cls} value={cls}>
+                          {cls}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2.5">
+                <div>
+                  <label htmlFor="new-block-giorno" className="block text-xs font-semibold text-zinc-700 mb-1">
+                    Giorno
+                  </label>
+                  <select
+                    id="new-block-giorno"
+                    value={newBlockGiorno}
+                    onChange={(e) => setNewBlockGiorno(Number(e.target.value) as GiornoEvento)}
+                    className="w-full min-h-[40px] px-2.5 py-1.5 rounded-lg border border-zinc-300 text-xs font-semibold"
+                  >
+                    {GIORNI_EVENTO.map((g) => (
+                      <option key={g.value} value={g.value}>
+                        {g.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="new-block-ora" className="block text-xs font-semibold text-zinc-700 mb-1">
+                    Orario
+                  </label>
+                  <input
+                    id="new-block-ora"
+                    type="time"
+                    value={newBlockOra}
+                    onChange={(e) => setNewBlockOra(e.target.value)}
+                    className="w-full min-h-[40px] px-2.5 py-1.5 rounded-lg border border-zinc-300 text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="new-block-campo" className="block text-xs font-semibold text-zinc-700 mb-1">
+                    Campo
+                  </label>
+                  <input
+                    id="new-block-campo"
+                    type="text"
+                    value={newBlockCampo}
+                    onChange={(e) => setNewBlockCampo(e.target.value)}
+                    className="w-full min-h-[40px] px-2.5 py-1.5 rounded-lg border border-zinc-300 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-zinc-100">
+                <button
+                  type="button"
+                  onClick={() => setShowAddBlockModal(false)}
+                  className="min-h-[42px] px-4 py-2 rounded-xl border border-zinc-200 text-xs sm:text-sm font-semibold text-zinc-700 cursor-pointer"
+                >
+                  Annulla
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="min-h-[42px] px-5 py-2 rounded-xl bg-[#FF5500] hover:bg-[#FF7A00] disabled:opacity-50 text-white font-display font-bold text-xs sm:text-sm cursor-pointer"
+                >
+                  {saving ? 'Aggiunta...' : 'Aggiungi Blocco al Tabellone'}
+                </button>
               </div>
             </form>
           </div>

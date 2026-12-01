@@ -1,8 +1,19 @@
-import React, { useMemo, useState } from 'react';
+import React, { useDeferredValue, useMemo, useState } from 'react';
 import { Pencil, RefreshCw, Search, Trash2, UserPlus, X } from 'lucide-react';
 import { DISCIPLINE, GIORNI_EVENTO } from '../../data/schoolData';
-import type { ConvocazioneTorneo, Disciplina, GiornoEvento } from '../../types';
-import { groupClassesByYear, sortByStartTime } from '../../utils/tournamentUtils';
+import type {
+  ClausolaConvocazione,
+  ConvocazioneTorneo,
+  Disciplina,
+  GiornoEvento,
+} from '../../types';
+import {
+  CLAUSOLE_CONVOCAZIONE,
+  groupClassesByYear,
+  isSpecialCallupClausola,
+  normalizeCallupClausola,
+  sortByStartTime,
+} from '../../utils/tournamentUtils';
 
 interface StaffCallupsTabProps {
   staffEmail: string;
@@ -29,7 +40,10 @@ export const StaffCallupsTab: React.FC<StaffCallupsTabProps> = ({
   const [oraInizio, setOraInizio] = useState('10:30');
   const [oraFine, setOraFine] = useState('11:45');
   const [campo, setCampo] = useState('');
+  const [clausola, setClausola] = useState<ClausolaConvocazione>('Torneo');
+  const [note, setNote] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
 
   // Quick Substitute Modal State
   const [subTarget, setSubTarget] = useState<ConvocazioneTorneo | null>(null);
@@ -42,6 +56,8 @@ export const StaffCallupsTab: React.FC<StaffCallupsTabProps> = ({
     setStudenteNome('');
     setSquadraNome('');
     setCampo('');
+    setClausola('Torneo');
+    setNote('');
   };
 
   const handleEdit = (item: ConvocazioneTorneo) => {
@@ -54,19 +70,26 @@ export const StaffCallupsTab: React.FC<StaffCallupsTabProps> = ({
     setOraInizio(item.oraInizio);
     setOraFine(item.oraFine);
     setCampo(item.campo);
+    setClausola(normalizeCallupClausola(item.clausola) || 'Torneo');
+    setNote(item.note ?? '');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!studenteNome.trim() || !squadraNome.trim() || !campo.trim() || !classe) return;
+    const resolvedSquadra =
+      squadraNome.trim() ||
+      (isSpecialCallupClausola(clausola) ? clausola : '');
+    if (!studenteNome.trim() || !resolvedSquadra || !campo.trim() || !classe) return;
     const id = editingId ?? `conv_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     await onSaveConvocazione(
       {
         id,
         studenteNome: studenteNome.trim(),
         classe,
-        squadraNome: squadraNome.trim(),
+        squadraNome: resolvedSquadra,
         disciplina,
+        clausola,
+        note: note.trim().slice(0, 300),
         giorno,
         oraInizio,
         oraFine,
@@ -95,15 +118,15 @@ export const StaffCallupsTab: React.FC<StaffCallupsTabProps> = ({
   };
 
   const filteredList = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearchQuery.trim().toLowerCase();
     const list = convocazioni.filter((c) => {
       if (!q) return true;
-      return `${c.studenteNome} ${c.classe} ${c.squadraNome} ${c.disciplina} ${c.campo}`
+      return `${c.studenteNome} ${c.classe} ${c.squadraNome} ${c.disciplina} ${c.campo} ${c.clausola ?? ''} ${c.note ?? ''}`
         .toLowerCase()
         .includes(q);
     });
     return sortByStartTime(list).sort((a, b) => a.giorno - b.giorno);
-  }, [convocazioni, searchQuery]);
+  }, [convocazioni, deferredSearchQuery]);
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -183,19 +206,46 @@ export const StaffCallupsTab: React.FC<StaffCallupsTabProps> = ({
             />
           </div>
 
-          <div>
-            <label htmlFor="conv-squadra" className="block text-xs font-semibold text-zinc-700 mb-1">
-              Nome Squadra (legata alla classe)
-            </label>
-            <input
-              id="conv-squadra"
-              type="text"
-              value={squadraNome}
-              onChange={(e) => setSquadraNome(e.target.value)}
-              placeholder="Es. Real Panetti"
-              required
-              className="w-full px-3 py-2 rounded-lg border border-zinc-300 text-sm"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="conv-clausola" className="block text-xs font-semibold text-zinc-700 mb-1">
+                Clausola / Ruolo
+              </label>
+              <select
+                id="conv-clausola"
+                value={clausola || 'Torneo'}
+                onChange={(e) => {
+                  const nextClausola = e.target.value as ClausolaConvocazione;
+                  setClausola(nextClausola);
+                  if (isSpecialCallupClausola(nextClausola) && !squadraNome.trim()) {
+                    setSquadraNome(nextClausola);
+                  }
+                }}
+                className="w-full px-3 py-2 rounded-lg border border-zinc-300 text-sm font-semibold"
+              >
+                {CLAUSOLE_CONVOCAZIONE.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="conv-squadra" className="block text-xs font-semibold text-zinc-700 mb-1">
+                {isSpecialCallupClausola(clausola)
+                  ? 'Squadra / Sezione (opzionale)'
+                  : 'Nome Squadra (legata alla classe)'}
+              </label>
+              <input
+                id="conv-squadra"
+                type="text"
+                value={squadraNome}
+                onChange={(e) => setSquadraNome(e.target.value)}
+                placeholder={isSpecialCallupClausola(clausola) ? clausola : 'Es. Real Panetti'}
+                required={!isSpecialCallupClausola(clausola)}
+                className="w-full px-3 py-2 rounded-lg border border-zinc-300 text-sm"
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-3 gap-2.5">
@@ -246,15 +296,30 @@ export const StaffCallupsTab: React.FC<StaffCallupsTabProps> = ({
 
           <div>
             <label htmlFor="conv-campo" className="block text-xs font-semibold text-zinc-700 mb-1">
-              Campo / Luogo
+              Campo / Luogo / Postazione
             </label>
             <input
               id="conv-campo"
               type="text"
               value={campo}
               onChange={(e) => setCampo(e.target.value)}
-              placeholder="Es. Campo A / Palestra Centrale"
+              placeholder="Es. Campo A / Ingresso Principale / Palestra"
               required
+              className="w-full px-3 py-2 rounded-lg border border-zinc-300 text-sm"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="conv-note" className="block text-xs font-semibold text-zinc-700 mb-1">
+              Note convocazione (opzionale)
+            </label>
+            <input
+              id="conv-note"
+              type="text"
+              maxLength={300}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Es. Presentarsi 10 min prima · Turno mattina"
               className="w-full px-3 py-2 rounded-lg border border-zinc-300 text-sm"
             />
           </div>
@@ -304,6 +369,11 @@ export const StaffCallupsTab: React.FC<StaffCallupsTabProps> = ({
                   <span className="px-2 py-0.5 rounded bg-[#09090B] text-white font-mono text-[11px] font-bold">
                     {conv.classe}
                   </span>
+                  {isSpecialCallupClausola(conv.clausola) && (
+                    <span className="px-2 py-0.5 rounded bg-[#FFF7F2] border border-[#FF5500]/35 text-[#FF5500] font-display text-[11px] font-extrabold">
+                      {conv.clausola}
+                    </span>
+                  )}
                   <span className="text-xs font-semibold text-[#FF5500]">
                     {conv.disciplina} · {conv.squadraNome}
                   </span>
@@ -311,6 +381,9 @@ export const StaffCallupsTab: React.FC<StaffCallupsTabProps> = ({
                 <p className="text-xs text-zinc-500 font-mono tabular-nums">
                   Giorno {conv.giorno} · {conv.oraInizio}–{conv.oraFine} · {conv.campo}
                 </p>
+                {conv.note && (
+                  <p className="text-xs text-zinc-600">{conv.note}</p>
+                )}
               </div>
 
               <div className="flex items-center gap-2 shrink-0">

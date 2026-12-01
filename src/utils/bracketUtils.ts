@@ -5,6 +5,7 @@ import type {
   ConvocazioneTorneo,
   Disciplina,
   FasciaClassi,
+  GiornoEvento,
   PartitaTorneo,
   SedeIstituto,
   SquadraTorneo,
@@ -568,6 +569,90 @@ export function removeBracketNode(
   return {
     ...bracket,
     nodes: propagateBracketWinners(remaining, totalRounds),
+    updatedBy,
+  };
+}
+
+export interface AddBracketNodeInput {
+  roundIndex: number;
+  slotA?: BracketSlot;
+  slotB?: BracketSlot;
+  giorno?: GiornoEvento;
+  oraInizio?: string;
+  campo?: string;
+  fase?: string;
+}
+
+/**
+ * Adds a new matchup block to an existing bracket (Staff-only action).
+ * Caps total blocks at 63 per bracket (matching Firestore rules) and assigns a unique node ID.
+ */
+export function addBracketNode(
+  bracket: TabelloneTorneo,
+  input: AddBracketNodeInput,
+  updatedBy: string
+): TabelloneTorneo {
+  if (bracket.nodes.length >= 63) {
+    return bracket;
+  }
+
+  const totalRounds = Math.max(1, Math.log2(bracket.bracketSize || 2));
+  const roundIndex = Math.max(
+    0,
+    Math.min(totalRounds - 1, Math.floor(input.roundIndex))
+  );
+  const usedMatchIndices = new Set(
+    bracket.nodes
+      .filter((n) => n.roundIndex === roundIndex)
+      .map((n) => n.matchIndex)
+  );
+
+  let matchIndex = 0;
+  while (usedMatchIndices.has(matchIndex)) {
+    matchIndex += 1;
+  }
+
+  const existingIds = new Set(bracket.nodes.map((n) => n.id));
+  let nodeId = `r${roundIndex}_m${matchIndex}`;
+  let suffix = 2;
+  while (existingIds.has(nodeId)) {
+    nodeId = `r${roundIndex}_m${matchIndex}_${suffix}`;
+    suffix += 1;
+  }
+
+  const slotA: BracketSlot = input.slotA
+    ? { ...input.slotA }
+    : emptyTbdSlot();
+  const slotB: BracketSlot = input.slotB
+    ? { ...input.slotB }
+    : emptyTbdSlot();
+
+  const cleanTime =
+    input.oraInizio && /^[0-2]\d:[0-5]\d$/.test(input.oraInizio.trim())
+      ? input.oraInizio.trim()
+      : '10:00';
+
+  const newNode: BracketMatchNode = {
+    id: nodeId,
+    roundIndex,
+    matchIndex,
+    fase: (
+      input.fase?.trim() || getRoundLabel(roundIndex, totalRounds)
+    ).slice(0, 60),
+    slotA,
+    slotB,
+    punteggioA: 0,
+    punteggioB: 0,
+    winnerSlot: '',
+    stato: 'in_programma',
+    giorno: input.giorno ?? (Math.min(3, roundIndex + 1) as GiornoEvento),
+    oraInizio: cleanTime,
+    campo: (input.campo?.trim() || 'Campo Centrale').slice(0, 100),
+  };
+
+  return {
+    ...bracket,
+    nodes: propagateBracketWinners([...bracket.nodes, newNode], totalRounds),
     updatedBy,
   };
 }

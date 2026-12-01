@@ -24,11 +24,11 @@ import type {
   UserProfile,
 } from '../types';
 import {
-  formatTeacherRollCall,
   getActivityPastelClass,
   groupClassesByYear,
   sortByStartTime,
 } from '../utils/tournamentUtils';
+import { CallupsGroupedList } from './CallupsGroupedList';
 import { LiveScoreboard } from './LiveScoreboard';
 import { TournamentBracketView } from './TournamentBracketView';
 
@@ -354,27 +354,10 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                   </h3>
                 </div>
 
-                {classDetailData.dayCallups.length === 0 ? (
-                  <p className="text-sm text-zinc-500 bg-zinc-50 border border-zinc-200 rounded-xl p-4">
-                    Nessun alunno della {selectedClass} risulta impegnato nei tornei per il Giorno {detailDay}.
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {classDetailData.dayCallups.map((conv) => (
-                      <div
-                        key={conv.id}
-                        className="surface-active-orange border border-[#FF5500]/30 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
-                      >
-                        <p className="text-sm font-semibold text-[#09090B]">
-                          {formatTeacherRollCall(conv)}
-                        </p>
-                        <span className="text-xs font-mono text-zinc-600 shrink-0">
-                          {conv.squadraNome} · {conv.campo}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                <CallupsGroupedList
+                  callups={classDetailData.dayCallups}
+                  emptyText={`Nessun alunno della ${selectedClass} risulta impegnato nei tornei o ruoli per il Giorno ${detailDay}.`}
+                />
               </section>
 
               {/* Class Schedule */}

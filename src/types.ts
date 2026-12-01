@@ -64,12 +64,23 @@ export interface AttivitaClasse {
   updatedAt?: string;
 }
 
+export type ClausolaConvocazione =
+  | ''
+  | 'Torneo'
+  | 'Rappresentante di Istituto'
+  | 'Gestore'
+  | 'Arbitro'
+  | 'CapoSdO'
+  | 'SdO';
+
 export interface ConvocazioneTorneo {
   id: string;
   studenteNome: string;
   classe: string;
   squadraNome: string;
   disciplina: Disciplina;
+  clausola?: ClausolaConvocazione;
+  note?: string;
   giorno: GiornoEvento;
   oraInizio: string;
   oraFine: string;
@@ -215,6 +226,25 @@ export interface TabelloneTorneo {
   visibile: boolean;
   updatedBy: string;
   createdAt?: string;
+  updatedAt?: string;
+}
+
+export type LimBroadcastTarget =
+  | 'all'
+  | 'classi'
+  | 'laboratori'
+  | 'specific_classes';
+
+export interface LimBroadcast {
+  id: string;
+  targetScope: LimBroadcastTarget;
+  targetClasses: string[];
+  suonoNonce: number;
+  urgenzaAttiva: boolean;
+  urgenzaTitolo: string;
+  urgenzaTesto: string;
+  visibile: boolean;
+  updatedBy: string;
   updatedAt?: string;
 }
 

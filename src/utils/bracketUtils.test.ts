@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  addBracketNode,
   buildBracketDocId,
   buildLinkedBracketMatchId,
   buildMatchesFromBracket,
@@ -341,4 +342,39 @@ test('syncBracketFromMatchChange concludes semis in Partite, unlocks Finale into
   const afterDelete = syncMatchesStateForDeletedBracket('calcio', syncAfterReopen.nextPartite);
   assert.equal(afterDelete.deleteIds.length, 2);
   assert.equal(afterDelete.nextPartite.length, 0);
+});
+
+test('addBracketNode appends new blocks to a round and syncs playable matchups to Partite', () => {
+  const teams = [
+    makeTeam('t1', 'Alpha', '4 ITIA_A', 'Calcio'),
+    makeTeam('t2', 'Beta', '4 ITIA_B', 'Calcio'),
+    makeTeam('t3', 'Gamma', '5 ITCM', 'Calcio'),
+    makeTeam('t4', 'Delta', '3 ITIA_A', 'Calcio'),
+  ];
+  let bracket = generateEliminationBracket('Calcio', teams, { id: 'calcio' });
+  assert.equal(bracket.nodes.length, 3);
+
+  bracket = addBracketNode(
+    bracket,
+    {
+      roundIndex: 0,
+      slotA: { teamId: 't1', squadraNome: 'Alpha', classe: '4 ITIA_A' },
+      slotB: { teamId: 't2', squadraNome: 'Beta', classe: '4 ITIA_B' },
+      giorno: 2,
+      oraInizio: '11:30',
+      campo: 'Campo B',
+      fase: 'Spareggio',
+    },
+    'staff@panettipitagora.edu.it'
+  );
+
+  assert.equal(bracket.nodes.length, 4);
+  const added = bracket.nodes.find((n) => n.id === 'r0_m2');
+  assert.ok(added);
+  assert.equal(added.fase, 'Spareggio');
+  assert.equal(added.oraInizio, '11:30');
+
+  const synced = syncMatchesStateForBracket(bracket, []);
+  assert.equal(synced.nextPartite.length, 3);
+  assert.ok(synced.nextPartite.some((m) => m.tabelloneNodeId === 'r0_m2'));
 });

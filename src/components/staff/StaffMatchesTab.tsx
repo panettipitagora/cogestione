@@ -15,6 +15,7 @@ import {
   adjustVolleySetScore,
   groupClassesByYear,
   normalizeVolleySets,
+  removeLastVolleySet,
   selectVolleyActiveSet,
   syncVolleyStatusChange,
   validateNonMixedMatchInput,
@@ -151,6 +152,20 @@ export const StaffMatchesTab: React.FC<StaffMatchesTabProps> = ({
       {
         ...updated,
         stato: updated.stato === 'in_programma' ? 'live' : updated.stato,
+        note: updated.note ?? '',
+        visibile: true,
+        updatedBy: staffEmail,
+      },
+      false
+    );
+  };
+
+  const handleQuickRemoveSet = async (match: PartitaTorneo) => {
+    if (match.disciplina !== 'Pallavolo') return;
+    const updated = removeLastVolleySet(match);
+    await onSavePartita(
+      {
+        ...updated,
         note: updated.note ?? '',
         visibile: true,
         updatedBy: staffEmail,
@@ -551,6 +566,15 @@ export const StaffMatchesTab: React.FC<StaffMatchesTabProps> = ({
                           className="px-2 py-0.5 rounded border border-[#FF5500]/40 bg-[#FFF7F2] text-[#FF5500] text-[11px] font-display font-bold hover:bg-[#FF5500] hover:text-white transition-colors cursor-pointer"
                         >
                           + Set
+                        </button>
+                      )}
+                      {volleyState.sets.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => handleQuickRemoveSet(p)}
+                          className="px-2 py-0.5 rounded border border-zinc-200 bg-white text-zinc-600 text-[11px] font-display font-bold hover:text-red-600 hover:border-red-200 transition-colors cursor-pointer"
+                        >
+                          - Set
                         </button>
                       )}
                     </div>

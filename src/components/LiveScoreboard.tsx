@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useDeferredValue, useMemo, useState } from 'react';
 import { Award, Calendar, Crown, MapPin, Search, Trophy } from 'lucide-react';
 import { DISCIPLINE, GIORNI_EVENTO, getSedeForClasse } from '../data/schoolData';
 import type {
@@ -30,6 +30,7 @@ export const LiveScoreboard: React.FC<LiveScoreboardProps> = React.memo(({
     defaultDay ?? 'Tutti'
   );
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
 
   React.useEffect(() => {
     if (defaultDay) {
@@ -47,7 +48,7 @@ export const LiveScoreboard: React.FC<LiveScoreboardProps> = React.memo(({
   }, [partite, sedeFilter]);
 
   const filteredPartite = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearchQuery.trim().toLowerCase();
     const list = sedeScopedPartite.filter((p) => {
       if (disciplinaFilter !== 'Tutte' && p.disciplina !== disciplinaFilter) return false;
       if (giornoFilter !== 'Tutti' && p.giorno !== giornoFilter) return false;
@@ -79,11 +80,11 @@ export const LiveScoreboard: React.FC<LiveScoreboardProps> = React.memo(({
       if (a.giorno !== b.giorno) return a.giorno - b.giorno;
       return a.oraInizio.localeCompare(b.oraInizio);
     });
-  }, [sedeScopedPartite, disciplinaFilter, giornoFilter, searchQuery]);
+  }, [sedeScopedPartite, disciplinaFilter, giornoFilter, deferredSearchQuery]);
 
   const filteredGareOlimpiadi = useMemo(() => {
     if (disciplinaFilter !== 'Tutte' && disciplinaFilter !== 'Olimpiadi') return [];
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearchQuery.trim().toLowerCase();
     const list = olimpiadiGare.filter((g) => {
       if (giornoFilter !== 'Tutti' && g.giorno !== giornoFilter) return false;
       if (sedeFilter) {
@@ -118,7 +119,7 @@ export const LiveScoreboard: React.FC<LiveScoreboardProps> = React.memo(({
       if (a.giorno !== b.giorno) return a.giorno - b.giorno;
       return a.oraInizio.localeCompare(b.oraInizio);
     });
-  }, [olimpiadiGare, disciplinaFilter, giornoFilter, sedeFilter, searchQuery]);
+  }, [olimpiadiGare, disciplinaFilter, giornoFilter, sedeFilter, deferredSearchQuery]);
 
   const liveCount = useMemo(
     () =>

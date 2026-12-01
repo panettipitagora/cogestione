@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
+import React, { useDeferredValue, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
+  BellRing,
   CalendarClock,
   CheckCircle2,
   Database,
@@ -7,14 +9,30 @@ import {
   Film,
   FlaskConical,
   Megaphone,
+  Search,
+  Volume2,
+  XCircle,
 } from 'lucide-react';
-import type { ImpostazioniEvento, StatoEvento } from '../../types';
+import { CLASSI_ISTITUTO, isSuperAdminEmail } from '../../data/schoolData';
+import type {
+  ImpostazioniEvento,
+  LimBroadcast,
+  LimBroadcastTarget,
+  StatoEvento,
+} from '../../types';
 import { isDemoModeEnabled, resolveStatoEvento } from '../../utils/eventConfigUtils';
+import { playAirplaneSeatbeltChime } from '../../utils/limAudio';
+import {
+  DEFAULT_LIM_BROADCAST,
+  formatLimBroadcastTargetLabel,
+} from '../../utils/limBroadcastUtils';
 
 interface StaffSettingsTabProps {
   staffEmail: string;
   impostazioni: ImpostazioniEvento;
+  limBroadcast?: LimBroadcast;
   onSaveImpostazioni: (settings: ImpostazioniEvento) => Promise<void>;
+  onSendLimBroadcast?: (broadcast: LimBroadcast) => Promise<void>;
   isDemoMode: boolean;
   onSyncSeedToFirestore?: () => Promise<number>;
   onSyncDistinteToFirestore?: () => Promise<number>;
@@ -31,11 +49,14 @@ const STATO_OPTIONS: { value: StatoEvento; label: string; desc: string }[] = [
 export const StaffSettingsTab: React.FC<StaffSettingsTabProps> = ({
   staffEmail,
   impostazioni,
+  limBroadcast = DEFAULT_LIM_BROADCAST,
   onSaveImpostazioni,
+  onSendLimBroadcast,
   isDemoMode,
   onSyncSeedToFirestore,
   onSyncDistinteToFirestore,
 }) => {
+  const isUntouchable = isSuperAdminEmail(staffEmail);
   const [giornoEvento, setGiornoEvento] = useState<StatoEvento>(() =>
     resolveStatoEvento(impostazioni.giornoEvento)
   );
@@ -56,6 +77,114 @@ export const StaffSettingsTab: React.FC<StaffSettingsTabProps> = ({
   );
   const [savedFeedback, setSavedFeedback] = useState(false);
   const [syncResult, setSyncResult] = useState<string | null>(null);
+
+  // Untouchables-only LIM Audio Chime & Giant Emergency Broadcast State
+  const [broadcastScope, setBroadcastScope] = useState<LimBroadcastTarget>(
+    limBroadcast.targetScope
+  );
+  const [broadcastClasses, setBroadcastClasses] = useState<string[]>(
+    limBroadcast.targetClasses
+  );
+  const [classFilterText, setClassFilterText] = useState('');
+  const deferredClassFilter = useDeferredValue(classFilterText);
+  const [urgenzaTitolo, setUrgenzaTitolo] = useState(
+    limBroadcast.urgenzaTitolo || 'AVVISO URGENTE'
+  );
+  const [urgenzaTesto, setUrgenzaTesto] = useState(limBroadcast.urgenzaTesto);
+  const [broadcastSending, setBroadcastSending] = useState(false);
+  const [broadcastFeedback, setBroadcastFeedback] = useState<string | null>(null);
+
+  const filteredAllClasses = useMemo(() => {
+    const q = deferredClassFilter.trim().toLowerCase();
+    if (!q) return CLASSI_ISTITUTO;
+    return CLASSI_ISTITUTO.filter((c) => c.toLowerCase().includes(q));
+  }, [deferredClassFilter]);
+
+  const toggleBroadcastClass = (cls: string) => {
+    setBroadcastClasses((prev) =>
+      prev.includes(cls) ? prev.filter((item) => item !== cls) : [...prev, cls]
+    );
+  };
+
+  const handleDispatchChimeOnly = async () => {
+    if (!isUntouchable || !onSendLimBroadcast) return;
+    if (broadcastScope === 'specific_classes' && broadcastClasses.length === 0) {
+      setBroadcastFeedback('Seleziona almeno una classe prima di inviare il suono.');
+      return;
+    }
+    setBroadcastSending(true);
+    setBroadcastFeedback(null);
+    try {
+      const nextPayload: LimBroadcast = {
+        id: 'corrente',
+        targetScope: broadcastScope,
+        targetClasses: broadcastScope === 'specific_classes' ? broadcastClasses : [],
+        suonoNonce: Date.now(),
+        urgenzaAttiva: limBroadcast.urgenzaAttiva,
+        urgenzaTitolo: limBroadcast.urgenzaTitolo,
+        urgenzaTesto: limBroadcast.urgenzaTesto,
+        visibile: true,
+        updatedBy: staffEmail,
+      };
+      await onSendLimBroadcast(nextPayload);
+      setBroadcastFeedback(
+        `Suono dolce (cintura aereo) inviato a: ${formatLimBroadcastTargetLabel(nextPayload)}.`
+      );
+    } finally {
+      setBroadcastSending(false);
+    }
+  };
+
+  const handleActivateUrgentLim = async () => {
+    if (!isUntouchable || !onSendLimBroadcast) return;
+    if (broadcastScope === 'specific_classes' && broadcastClasses.length === 0) {
+      setBroadcastFeedback('Seleziona almeno una classe destinataria.');
+      return;
+    }
+    if (!urgenzaTesto.trim()) {
+      setBroadcastFeedback('Scrivi il testo dell’avviso urgente prima di inviarlo alle LIM.');
+      return;
+    }
+    setBroadcastSending(true);
+    setBroadcastFeedback(null);
+    try {
+      const nextPayload: LimBroadcast = {
+        id: 'corrente',
+        targetScope: broadcastScope,
+        targetClasses: broadcastScope === 'specific_classes' ? broadcastClasses : [],
+        suonoNonce: Date.now(),
+        urgenzaAttiva: true,
+        urgenzaTitolo: (urgenzaTitolo.trim() || 'AVVISO URGENTE').slice(0, 120),
+        urgenzaTesto: urgenzaTesto.trim().slice(0, 400),
+        visibile: true,
+        updatedBy: staffEmail,
+      };
+      await onSendLimBroadcast(nextPayload);
+      setBroadcastFeedback(
+        `Suono + Avviso Gigante attivati su: ${formatLimBroadcastTargetLabel(nextPayload)}.`
+      );
+    } finally {
+      setBroadcastSending(false);
+    }
+  };
+
+  const handleDeactivateUrgentLim = async () => {
+    if (!isUntouchable || !onSendLimBroadcast) return;
+    setBroadcastSending(true);
+    setBroadcastFeedback(null);
+    try {
+      await onSendLimBroadcast({
+        ...limBroadcast,
+        id: 'corrente',
+        urgenzaAttiva: false,
+        visibile: true,
+        updatedBy: staffEmail,
+      });
+      setBroadcastFeedback('Avviso gigante disattivato su tutte le LIM.');
+    } finally {
+      setBroadcastSending(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -284,7 +413,201 @@ export const StaffSettingsTab: React.FC<StaffSettingsTabProps> = ({
         </form>
       </section>
 
-      <section className="lg:col-span-5 bg-white border border-zinc-200 rounded-xl p-6 space-y-4">
+      <div className="lg:col-span-5 space-y-6">
+        {isUntouchable && onSendLimBroadcast && (
+          <section className="bg-[#09090B] text-white border border-zinc-800 rounded-2xl p-5 sm:p-6 space-y-4">
+            <div className="pb-3 border-b border-white/10 space-y-1">
+              <div className="inline-flex items-center gap-2 text-xs font-display font-extrabold uppercase tracking-wider text-[#FF7A00]">
+                <BellRing className="w-4 h-4" />
+                <span>Campanella &amp; Urgenze LIM · Solo Intoccabili</span>
+              </div>
+              <p className="text-xs text-zinc-300">
+                Invia un dolce suono stile cabina aereo o un avviso gigante a tutto schermo alle aule <span className="font-mono text-[#FF7A00]">/staff</span> e ai laboratori.
+              </p>
+            </div>
+
+            {limBroadcast.urgenzaAttiva && (
+              <div className="rounded-xl bg-[#FF5500] text-white p-3 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-display font-extrabold text-xs uppercase tracking-wider">
+                    Avviso Gigante Attivo Ora
+                  </p>
+                  <p className="text-xs truncate">
+                    {limBroadcast.urgenzaTitolo}: {limBroadcast.urgenzaTesto}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={broadcastSending}
+                  onClick={handleDeactivateUrgentLim}
+                  className="px-3 py-1.5 rounded-lg bg-[#09090B] hover:bg-zinc-900 text-white text-xs font-display font-bold shrink-0 cursor-pointer"
+                >
+                  Disattiva
+                </button>
+              </div>
+            )}
+
+            {/* Target Scope Selection */}
+            <div className="space-y-2">
+              <span className="block text-[11px] font-display font-bold uppercase tracking-wider text-zinc-400">
+                Destinatari LIM (/staff)
+              </span>
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    { id: 'all', label: 'Tutte (Aule + Lab)' },
+                    { id: 'classi', label: 'Solo Aule (/staff)' },
+                    { id: 'laboratori', label: 'Solo Laboratori' },
+                    { id: 'specific_classes', label: 'Classi Specifiche' },
+                  ] as const
+                ).map((opt) => {
+                  const active = broadcastScope === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setBroadcastScope(opt.id)}
+                      className={`min-h-[40px] px-3 py-2 rounded-xl border text-xs font-display font-bold text-left cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-[#FF5500] border-[#FF5500] text-white'
+                          : 'bg-white/5 border-white/15 text-zinc-200 hover:border-[#FF7A00]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Specific Class Selector (Only when specific_classes selected) */}
+            {broadcastScope === 'specific_classes' && (
+              <div className="bg-white/5 border border-white/10 rounded-xl p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-mono text-zinc-300">
+                    {broadcastClasses.length} classi selezionate
+                  </span>
+                  {broadcastClasses.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setBroadcastClasses([])}
+                      className="text-[11px] font-semibold text-[#FF7A00] hover:underline cursor-pointer"
+                    >
+                      Azzera selezione
+                    </button>
+                  )}
+                </div>
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={classFilterText}
+                    onChange={(e) => setClassFilterText(e.target.value)}
+                    placeholder="Filtra classe (es. 1G, 4 ITIA)..."
+                    aria-label="Filtra classi destinatarie LIM"
+                    className="w-full pl-8 pr-2.5 py-1.5 rounded-lg bg-zinc-900 border border-white/15 text-xs text-white placeholder:text-zinc-500"
+                  />
+                </div>
+                <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto pr-1">
+                  {filteredAllClasses.map((cls) => {
+                    const selected = broadcastClasses.includes(cls);
+                    return (
+                      <button
+                        key={cls}
+                        type="button"
+                        onClick={() => toggleBroadcastClass(cls)}
+                        className={`px-2 py-1 rounded-md font-mono text-[11px] font-bold cursor-pointer ${
+                          selected
+                            ? 'bg-[#FF5500] text-white'
+                            : 'bg-zinc-900 border border-white/15 text-zinc-300 hover:border-[#FF7A00]'
+                        }`}
+                      >
+                        {cls}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Gentle Airplane Seatbelt Chime Controls */}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={broadcastSending}
+                onClick={handleDispatchChimeOnly}
+                className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-white text-[#09090B] hover:bg-zinc-200 disabled:opacity-50 font-display font-extrabold text-xs inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Volume2 className="w-4 h-4 text-[#FF5500]" />
+                <span>Invia Suono Dolce (Aereo)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void playAirplaneSeatbeltChime()}
+                title="Ascolta anteprima sul tuo dispositivo"
+                className="min-h-[44px] px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-zinc-200 cursor-pointer"
+              >
+                Prova qui
+              </button>
+            </div>
+
+            {/* Giant Urgent LIM Alert Form */}
+            <div className="pt-3 border-t border-white/10 space-y-2.5">
+              <p className="text-[11px] font-display font-bold uppercase tracking-wider text-[#FF7A00] flex items-center gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5" />
+                <span>Avviso Gigante a Schermo Intero (Emergenza)</span>
+              </p>
+              <input
+                type="text"
+                maxLength={120}
+                value={urgenzaTitolo}
+                onChange={(e) => setUrgenzaTitolo(e.target.value)}
+                placeholder="Titolo avviso urgente (es. AVVISO URGENTE)"
+                aria-label="Titolo avviso urgente LIM"
+                className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-white/15 text-xs font-display font-bold text-white placeholder:text-zinc-500"
+              />
+              <textarea
+                rows={2}
+                maxLength={400}
+                value={urgenzaTesto}
+                onChange={(e) => setUrgenzaTesto(e.target.value)}
+                placeholder="Messaggio grandissimo che coprirà le LIM selezionate..."
+                aria-label="Testo avviso urgente LIM"
+                className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-white/15 text-xs text-white placeholder:text-zinc-500"
+              />
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={broadcastSending}
+                  onClick={handleActivateUrgentLim}
+                  className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-[#FF5500] hover:bg-[#FF7A00] disabled:opacity-50 text-white font-display font-extrabold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <AlertTriangle className="w-4 h-4" />
+                  <span>Suona + Attiva Avviso Gigante</span>
+                </button>
+                {limBroadcast.urgenzaAttiva && (
+                  <button
+                    type="button"
+                    disabled={broadcastSending}
+                    onClick={handleDeactivateUrgentLim}
+                    className="min-h-[44px] px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-display font-bold text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <XCircle className="w-4 h-4" />
+                    <span>Chiudi</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {broadcastFeedback && (
+              <p className="text-xs font-medium text-emerald-300 bg-emerald-950/60 border border-emerald-700/50 rounded-lg p-2.5">
+                {broadcastFeedback}
+              </p>
+            )}
+          </section>
+        )}
+
+      <section className="bg-white border border-zinc-200 rounded-xl p-6 space-y-4">
         <div className="pb-3 border-b border-zinc-100">
           <h2 className="font-display text-base font-extrabold text-[#09090B] flex items-center gap-2">
             <Database className="w-4 h-4 text-[#FF5500]" />
@@ -339,6 +662,7 @@ export const StaffSettingsTab: React.FC<StaffSettingsTabProps> = ({
           </div>
         )}
       </section>
+      </div>
     </div>
   );
 };

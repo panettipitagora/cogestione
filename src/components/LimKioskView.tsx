@@ -1,5 +1,14 @@
-import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import React, {
+  Suspense,
+  lazy,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   CalendarDays,
   Clock,
@@ -12,6 +21,8 @@ import {
   Search,
   Trophy,
   Users,
+  Volume2,
+  X,
 } from 'lucide-react';
 import {
   CLASSI_ISTITUTO,
@@ -24,6 +35,7 @@ import type {
   GaraOlimpiadi,
   GiornoEvento,
   ImpostazioniEvento,
+  LimBroadcast,
   PartitaTorneo,
   SedeIstituto,
   SquadraTorneo,
@@ -36,17 +48,25 @@ import {
   sanitizeExternalUrl,
 } from '../utils/eventConfigUtils';
 import {
+  playAirplaneSeatbeltChime,
+  unlockLimAudioContext,
+} from '../utils/limAudio';
+import {
+  DEFAULT_LIM_BROADCAST,
+  doesLimBroadcastMatch,
+} from '../utils/limBroadcastUtils';
+import {
   filterLimClassCatalog,
   LIM_CLASS_CATALOG,
   type LimClassCatalogItem,
 } from '../utils/limRouteUtils';
 import {
-  formatStudentCallupSummary,
   getActivityLiveState,
   getActivityPastelClass,
   sortByStartTime,
 } from '../utils/tournamentUtils';
 import { ListaLogoSlot } from './BrandLogo';
+import { CallupsGroupedList } from './CallupsGroupedList';
 import { PWAInstallButton } from './PWAInstallButton';
 import { UrgentBanner } from './UrgentBanner';
 
@@ -181,40 +201,6 @@ const LimActivityCard = React.memo<LimActivityCardProps>(({ act, nowHHMM }) => {
   );
 });
 
-interface LimCallupCardProps {
-  conv: ConvocazioneTorneo;
-  nowHHMM: string;
-}
-
-const LimCallupCard = React.memo<LimCallupCardProps>(({ conv, nowHHMM }) => {
-  const status = getActivityLiveState(conv.oraInizio, conv.oraFine, nowHHMM);
-  return (
-    <div
-      className={`rounded-xl border p-4 xl:p-5 space-y-2 ${
-        status === 'in_corso'
-          ? 'surface-active-orange border-[#FF5500]/55'
-          : 'bg-[#F8FAFC] border-zinc-200'
-      }`}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs sm:text-sm xl:text-base font-display font-extrabold text-[#FF5500]">
-          {conv.disciplina} · {conv.squadraNome}
-        </span>
-        <span
-          className={`text-xs xl:text-sm font-display font-extrabold uppercase tracking-wider shrink-0 ${
-            status === 'in_corso' ? 'text-[#FF5500]' : 'text-zinc-500'
-          }`}
-        >
-          {status === 'in_corso' ? 'In corso ora' : 'In programma'}
-        </span>
-      </div>
-      <p className="text-sm sm:text-base xl:text-lg font-semibold text-[#09090B] leading-snug">
-        {formatStudentCallupSummary(conv)}
-      </p>
-    </div>
-  );
-});
-
 interface LimMatchCardProps {
   match: PartitaTorneo;
 }
@@ -259,6 +245,7 @@ interface LimKioskViewProps {
   limClass: string | null;
   isLabMode?: boolean;
   impostazioni: ImpostazioniEvento;
+  limBroadcast?: LimBroadcast;
   attivita: AttivitaClasse[];
   convocazioni: ConvocazioneTorneo[];
   partite: PartitaTorneo[];
@@ -273,6 +260,7 @@ export const LimKioskView: React.FC<LimKioskViewProps> = ({
   limClass,
   isLabMode = false,
   impostazioni,
+  limBroadcast = DEFAULT_LIM_BROADCAST,
   attivita,
   convocazioni,
   partite,
@@ -286,8 +274,11 @@ export const LimKioskView: React.FC<LimKioskViewProps> = ({
   const [limTab, setLimTab] = useState<'classe' | 'tornei' | 'tabellone'>('classe');
   const [selectedLabClass, setSelectedLabClass] = useState<string | null>(null);
   const [labSearch, setLabSearch] = useState<string>('');
+  const deferredLabSearch = useDeferredValue(labSearch);
   const [labSedeFilter, setLabSedeFilter] = useState<'Tutte' | SedeIstituto>('Tutte');
   const [nowHHMM, setNowHHMM] = useState<string>(getCurrentHHMM);
+  const [dismissedEmergencySig, setDismissedEmergencySig] = useState<string | null>(null);
+  const lastSoundNonceRef = useRef<number | null>(null);
 
   const statoEvento: StatoEvento = resolveStatoEvento(impostazioni.giornoEvento);
   const activeEventDay: GiornoEvento = resolveActiveEventDay(statoEvento);
@@ -307,6 +298,61 @@ export const LimKioskView: React.FC<LimKioskViewProps> = ({
 
   const driveUrl = sanitizeExternalUrl(impostazioni.cineforumDriveUrl);
   const activeClass = isLabMode ? selectedLabClass : limClass;
+  const isActiveLimScreen = Boolean(limClass || isLabMode);
+
+  // Unlock Web Audio cleanly on first touch/click/key anywhere on LIM
+  useEffect(() => {
+    if (!isActiveLimScreen) return;
+    const handleUnlock = () => {
+      void unlockLimAudioContext();
+    };
+    window.addEventListener('pointerdown', handleUnlock, { passive: true });
+    window.addEventListener('keydown', handleUnlock, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', handleUnlock);
+      window.removeEventListener('keydown', handleUnlock);
+    };
+  }, [isActiveLimScreen]);
+
+  // Trigger gentle airplane seatbelt chime when Intoccabili dispatch a new suonoNonce matching this LIM
+  useEffect(() => {
+    const incomingNonce = limBroadcast?.suonoNonce ?? 0;
+    if (lastSoundNonceRef.current === null) {
+      lastSoundNonceRef.current = incomingNonce;
+      return;
+    }
+    if (incomingNonce > lastSoundNonceRef.current) {
+      lastSoundNonceRef.current = incomingNonce;
+      if (
+        isActiveLimScreen &&
+        doesLimBroadcastMatch({
+          broadcast: limBroadcast,
+          isLabMode,
+          limClass: limClass ?? activeClass,
+        })
+      ) {
+        void playAirplaneSeatbeltChime();
+      }
+    }
+  }, [limBroadcast, isActiveLimScreen, isLabMode, limClass, activeClass]);
+
+  const emergencySignature = `${limBroadcast?.suonoNonce ?? 0}::${limBroadcast?.urgenzaTitolo ?? ''}::${limBroadcast?.urgenzaTesto ?? ''}`;
+  const showGiantEmergencyOverlay =
+    isActiveLimScreen &&
+    Boolean(limBroadcast?.urgenzaAttiva) &&
+    Boolean(limBroadcast?.urgenzaTesto?.trim()) &&
+    doesLimBroadcastMatch({
+      broadcast: limBroadcast,
+      isLabMode,
+      limClass: limClass ?? activeClass,
+    }) &&
+    dismissedEmergencySig !== emergencySignature;
+
+  useEffect(() => {
+    if (!limBroadcast?.urgenzaAttiva) {
+      setDismissedEmergencySig(null);
+    }
+  }, [limBroadcast?.urgenzaAttiva]);
 
   const liveSchoolMatchesCount = useMemo(
     () =>
@@ -318,8 +364,8 @@ export const LimKioskView: React.FC<LimKioskViewProps> = ({
   const setupItems = setupSede === 'Panetti' ? PANETTI_SETUP_ITEMS : PITAGORA_SETUP_ITEMS;
 
   const labFilteredItems = useMemo(
-    () => filterLimClassCatalog(labSearch, labSedeFilter),
-    [labSearch, labSedeFilter]
+    () => filterLimClassCatalog(deferredLabSearch, labSedeFilter),
+    [deferredLabSearch, labSedeFilter]
   );
 
   const classActivities = useMemo(() => {
@@ -477,10 +523,57 @@ export const LimKioskView: React.FC<LimKioskViewProps> = ({
 
   const activeClassSede = activeClass ? getSedeForClasse(activeClass) : null;
 
+  const emergencyModal = showGiantEmergencyOverlay ? (
+    <div
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="lim-giant-emergency-title"
+      className="fixed inset-0 z-50 bg-[#09090B]/95 backdrop-blur-md flex items-center justify-center p-6 sm:p-10"
+    >
+      <div className="max-w-5xl w-full rounded-3xl border-4 border-[#FF5500] bg-[#09090B] text-white p-8 sm:p-12 xl:p-16 shadow-2xl text-center space-y-6">
+        <div className="inline-flex items-center gap-2.5 px-5 py-2 rounded-full bg-[#FF5500] text-white font-display text-sm sm:text-base xl:text-lg font-extrabold uppercase tracking-widest">
+          <AlertTriangle className="w-5 h-5 xl:w-6 xl:h-6 shrink-0" />
+          <span>COMUNICAZIONE URGENTE · DIREZIONE EVENTO</span>
+        </div>
+
+        <h2
+          id="lim-giant-emergency-title"
+          className="font-display text-4xl sm:text-6xl xl:text-7xl font-extrabold tracking-tight text-balance text-white leading-none"
+        >
+          {limBroadcast.urgenzaTitolo || 'AVVISO URGENTE'}
+        </h2>
+
+        <p className="text-xl sm:text-3xl xl:text-4xl font-semibold text-zinc-100 leading-snug max-w-4xl mx-auto break-words">
+          {limBroadcast.urgenzaTesto}
+        </p>
+
+        <div className="pt-4 flex flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={() => void playAirplaneSeatbeltChime()}
+            className="min-h-[52px] px-6 py-3 rounded-2xl bg-white/10 hover:bg-white/20 border border-white/20 text-white font-display font-bold text-sm sm:text-base inline-flex items-center gap-2 cursor-pointer"
+          >
+            <Volume2 className="w-5 h-5 text-[#FF7A00]" />
+            <span>Ripeti Segnale Acustico</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setDismissedEmergencySig(emergencySignature)}
+            className="min-h-[52px] px-7 py-3 rounded-2xl bg-[#FF5500] hover:bg-[#FF7A00] text-white font-display font-extrabold text-sm sm:text-base inline-flex items-center gap-2 cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+            <span>Chiudi su questa LIM</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
   // Respect State 0 (Stay Tuned) on all LIM screens too
   if (statoEvento === 0) {
     return (
       <div className="min-h-[100dvh] xl:h-[100dvh] xl:overflow-hidden w-full hero-encore-gradient text-white flex flex-col justify-between px-5 sm:px-8 py-8 sm:py-10">
+        {emergencyModal}
         <div className="h-4" aria-hidden="true" />
         <main className="flex-1 flex flex-col items-center justify-center text-center max-w-4xl mx-auto w-full space-y-6">
           <div className="flex justify-center">
@@ -531,6 +624,7 @@ export const LimKioskView: React.FC<LimKioskViewProps> = ({
   if (statoEvento === 4) {
     return (
       <div className="min-h-[100dvh] xl:h-[100dvh] xl:overflow-hidden w-full hero-encore-gradient text-white flex flex-col justify-center px-5 sm:px-8 py-10">
+        {emergencyModal}
         <main className="max-w-4xl mx-auto w-full text-center space-y-6">
           <div className="flex justify-center">
             <ListaLogoSlot />
@@ -595,6 +689,7 @@ export const LimKioskView: React.FC<LimKioskViewProps> = ({
   // Active Days (1, 2, 3): 1920x1080 Promethean-fitted Classroom / Lab Cockpit
   return (
     <div className="min-h-[100dvh] xl:h-[100dvh] xl:overflow-hidden flex flex-col bg-[#F8FAFC]">
+      {emergencyModal}
       <UrgentBanner impostazioni={impostazioni} wideLim />
 
       <main className="flex-1 min-h-0 max-w-[1880px] w-full mx-auto px-4 sm:px-6 xl:px-7 py-3 sm:py-4 xl:py-4 flex flex-col gap-3">
@@ -930,17 +1025,14 @@ export const LimKioskView: React.FC<LimKioskViewProps> = ({
                 <Users className="w-5 h-5 xl:w-6 xl:h-6 text-[#FF5500] shrink-0" />
               </div>
 
-              {classCallups.length === 0 ? (
-                <div className="flex-1 flex items-center justify-center py-8 text-center text-sm xl:text-lg text-zinc-500">
-                  Nessuno studente della {activeClass} convocato nei tornei per il Giorno {selectedDay}.
-                </div>
-              ) : (
-                <div className="flex-1 min-h-0 overflow-y-auto pt-3 pr-1 space-y-3">
-                  {classCallups.map((conv) => (
-                    <LimCallupCard key={conv.id} conv={conv} nowHHMM={nowHHMM} />
-                  ))}
-                </div>
-              )}
+              <div className="flex-1 min-h-0 overflow-y-auto pt-3 pr-1">
+                <CallupsGroupedList
+                  callups={classCallups}
+                  nowHHMM={nowHHMM}
+                  limMode
+                  emptyText={`Nessuno studente della ${activeClass} convocato nei tornei o ruoli per il Giorno ${selectedDay}.`}
+                />
+              </div>
             </section>
 
             {/* Partite della Classe (3rd full-height column on 1920px when present) */}

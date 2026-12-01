@@ -14,6 +14,7 @@ import type {
   DocenteRecord,
   GaraOlimpiadi,
   ImpostazioniEvento,
+  LimBroadcast,
   PartitaTorneo,
   PreRole,
   SegnalazioneDocente,
@@ -49,6 +50,7 @@ interface StaffDashboardProps {
   docenti: DocenteRecord[];
   segnalazioni: SegnalazioneDocente[];
   impostazioni: ImpostazioniEvento;
+  limBroadcast?: LimBroadcast;
   isDemoMode: boolean;
   onSaveAttivita: (item: Omit<AttivitaClasse, 'createdAt' | 'updatedAt'>, isNew: boolean) => Promise<void>;
   onDeleteAttivita: (id: string) => Promise<void>;
@@ -71,6 +73,7 @@ interface StaffDashboardProps {
   onDeleteDocente: (id: string) => Promise<void>;
   onResolveSegnalazione: (seg: SegnalazioneDocente) => Promise<void>;
   onSaveImpostazioni: (settings: ImpostazioniEvento) => Promise<void>;
+  onSendLimBroadcast?: (broadcast: LimBroadcast) => Promise<void>;
   onSyncSeedToFirestore?: () => Promise<number>;
   onSyncDistinteToFirestore?: () => Promise<number>;
 }
@@ -198,7 +201,9 @@ export const StaffDashboard: React.FC<StaffDashboardProps> = (props) => {
         <StaffSettingsTab
           staffEmail={props.user.email}
           impostazioni={props.impostazioni}
+          limBroadcast={props.limBroadcast}
           onSaveImpostazioni={props.onSaveImpostazioni}
+          onSendLimBroadcast={props.onSendLimBroadcast}
           isDemoMode={props.isDemoMode}
           onSyncSeedToFirestore={props.onSyncSeedToFirestore}
           onSyncDistinteToFirestore={props.onSyncDistinteToFirestore}

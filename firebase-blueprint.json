@@ -210,6 +210,15 @@
           "type": "string",
           "enum": ["Calcio", "Pallavolo", "Ping Pong", "Scacchi", "Olimpiadi"]
         },
+        "clausola": {
+          "type": "string",
+          "enum": ["", "Torneo", "Rappresentante di Istituto", "Gestore", "Arbitro", "CapoSdO", "SdO"]
+        },
+        "note": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
         "giorno": {
           "type": "number"
         },
@@ -628,6 +637,49 @@
         }
       },
       "required": ["titolo", "giorno", "oraInizio", "campo", "stato", "atleti", "vincitoreNome", "vincitoreClasse", "visibile", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "LimBroadcast": {
+      "title": "LimBroadcast",
+      "description": "Segnale audio (campanella aereo) e avviso di emergenza gigante indirizzati alle LIM e laboratori, riservato ai soli super-admin (intoccabili).",
+      "type": "object",
+      "properties": {
+        "targetScope": {
+          "type": "string",
+          "enum": ["all", "classi", "laboratori", "specific_classes"]
+        },
+        "targetClasses": {
+          "type": "array"
+        },
+        "suonoNonce": {
+          "type": "number"
+        },
+        "urgenzaAttiva": {
+          "type": "boolean"
+        },
+        "urgenzaTitolo": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "urgenzaTesto": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 400
+        },
+        "visibile": {
+          "type": "boolean"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["targetScope", "targetClasses", "suonoNonce", "urgenzaAttiva", "urgenzaTitolo", "urgenzaTesto", "visibile", "updatedBy", "updatedAt"]
     }
   },
   "firestore": {
@@ -670,6 +722,10 @@
     "/impostazioni/{settingId}": {
       "schema": { "$ref": "#/entities/ImpostazioniEvento" },
       "description": "Configurazione avviso live globale e URL regolamento PDF."
+    },
+    "/lim_broadcasts/{broadcastId}": {
+      "schema": { "$ref": "#/entities/LimBroadcast" },
+      "description": "Segnali sonori e avvisi urgenti alle LIM e laboratori inviati esclusivamente dagli intoccabili."
     },
     "/segnalazioni_docenti/{reportId}": {
       "schema": { "$ref": "#/entities/SegnalazioneDocente" },

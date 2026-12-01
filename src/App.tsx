@@ -43,6 +43,7 @@ import {
   saveDocenteDoc,
   saveGaraOlimpiadiDoc,
   saveImpostazioniDoc,
+  saveLimBroadcastDoc,
   savePartitaDoc,
   saveSquadraDoc,
   saveTabelloneDoc,
@@ -65,6 +66,7 @@ import type {
   DocenteRecord,
   GaraOlimpiadi,
   ImpostazioniEvento,
+  LimBroadcast,
   PartitaTorneo,
   PreRole,
   SedeIstituto,
@@ -98,6 +100,7 @@ import {
   parseLimRoute,
   type LimRouteMatch,
 } from './utils/limRouteUtils';
+import { DEFAULT_LIM_BROADCAST } from './utils/limBroadcastUtils';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LimKioskView } from './components/LimKioskView';
 import { UrgentBanner } from './components/UrgentBanner';
@@ -191,6 +194,7 @@ function AppShell() {
           : INITIAL_IMPOSTAZIONI.demoAbilitate,
     };
   });
+  const [limBroadcast, setLimBroadcast] = useState<LimBroadcast>(DEFAULT_LIM_BROADCAST);
   const [docenti, setDocenti] = useState<DocenteRecord[]>(() =>
     limRoute.isLimMode ? [] : buildDefaultDocentiRecords()
   );
@@ -375,6 +379,7 @@ function AppShell() {
             setImpostazioni(settings);
           }
         },
+        onLimBroadcast: setLimBroadcast,
       });
       return () => {
         unsubs.forEach((u) => u());
@@ -473,6 +478,7 @@ function AppShell() {
       onTabelloni: setTabelloni,
       onOlimpiadiGare: setOlimpiadiGare,
       onImpostazioni: setImpostazioni,
+      onLimBroadcast: setLimBroadcast,
       onDocenti: setDocenti,
     });
 
@@ -705,7 +711,7 @@ function AppShell() {
     const ops: Promise<void>[] = [savePartitaDoc(item, isNew)];
     if (updatedBracket) {
       // Do NOT pass isStructureReset here so Referees respect Firestore rules (keys: ['nodes', 'updatedBy', 'updatedAt'])
-      ops.push(saveTabelloneDoc(updatedBracket));
+      ops.push(saveTabelloneDoc(updatedBracket, { knownExists: true }));
       if (syncedChanges) {
         for (const u of syncedChanges.upserts) {
           ops.push(savePartitaDoc(u.match, u.isNew));
@@ -836,7 +842,7 @@ function AppShell() {
     }
 
     await Promise.all([
-      saveTabelloneDoc(bracket, options),
+      saveTabelloneDoc(bracket, { ...options, knownExists: exists }),
       ...syncRes.upserts.map((u) => savePartitaDoc(u.match, u.isNew)),
       ...syncRes.deleteIds.map((delId) => deletePartitaDoc(delId)),
     ]);
@@ -982,6 +988,15 @@ function AppShell() {
     await saveImpostazioniDoc(settings);
   };
 
+  const handleSendLimBroadcast = async (nextBroadcast: LimBroadcast) => {
+    if (!currentUser || !isSuperAdminEmail(currentUser.email)) return;
+    if (isDemoMode) {
+      setLimBroadcast(nextBroadcast);
+      return;
+    }
+    await saveLimBroadcastDoc(nextBroadcast, currentUser.email);
+  };
+
   const handleSyncSeedToFirestore = async () => {
     if (!currentUser) return 0;
     const res = await syncOfficialDocentiAndSeedIfEmpty(currentUser.email);
@@ -1021,6 +1036,7 @@ function AppShell() {
         limClass={limRoute.limClass}
         isLabMode={limRoute.isLabMode}
         impostazioni={impostazioni}
+        limBroadcast={limBroadcast}
         attivita={attivita}
         convocazioni={convocazioni}
         partite={partite}
@@ -1139,6 +1155,7 @@ function AppShell() {
               docenti={docenti}
               segnalazioni={segnalazioni}
               impostazioni={impostazioni}
+              limBroadcast={limBroadcast}
               isDemoMode={isDemoMode}
               onSaveAttivita={handleSaveAttivita}
               onDeleteAttivita={handleDeleteAttivita}
@@ -1161,6 +1178,7 @@ function AppShell() {
               onDeleteDocente={handleDeleteDocente}
               onResolveSegnalazione={handleResolveSegnalazione}
               onSaveImpostazioni={handleSaveImpostazioni}
+              onSendLimBroadcast={handleSendLimBroadcast}
               onSyncSeedToFirestore={handleSyncSeedToFirestore}
               onSyncDistinteToFirestore={handleSyncDistinteToFirestore}
             />

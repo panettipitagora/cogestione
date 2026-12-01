@@ -183,12 +183,12 @@ export const RefereeScoreboardModal: React.FC<RefereeScoreboardModalProps> = ({
               })}
             </div>
 
-            {/* Volleyball Set Bar (Up to 3 Sets) */}
+            {/* Volleyball Set Bar (Flexible sets at referee discretion) */}
             {isVolley && volleyState && (
               <div className="bg-white border border-zinc-200 rounded-2xl p-3 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-display font-extrabold uppercase tracking-wider text-zinc-600">
-                    Gestione Set Pallavolo (max {MAX_VOLLEY_SETS})
+                    Gestione Set Pallavolo (a discrezione arbitro)
                   </span>
                   {volleyState.sets.length >= 2 && (
                     <span className="font-mono text-xs font-extrabold px-2.5 py-0.5 rounded-lg bg-[#09090B] text-white tabular-nums whitespace-nowrap shrink-0">
