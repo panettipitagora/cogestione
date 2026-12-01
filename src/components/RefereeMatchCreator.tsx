@@ -74,7 +74,25 @@ const TeamTouchSelector: React.FC<TeamTouchSelectorProps> = ({
   const yearGroups = useMemo(() => groupClassesByYear(), []);
   const [selectedYear, setSelectedYear] = useState<number>(4);
   const [classSearch, setClassSearch] = useState('');
+  const [teamSearch, setTeamSearch] = useState('');
   const [pickerExpanded, setPickerExpanded] = useState(!teamClass);
+
+  const visibleSuggestedTeams = useMemo(() => {
+    const q = teamSearch.trim().toLowerCase();
+    let list = suggestedTeams;
+    if (q) {
+      list = suggestedTeams.filter(
+        (t) =>
+          t.squadraNome.toLowerCase().includes(q) ||
+          t.classe.toLowerCase().includes(q)
+      );
+    } else if (teamClass) {
+      const sameClass = suggestedTeams.filter((t) => t.classe === teamClass);
+      const others = suggestedTeams.filter((t) => t.classe !== teamClass);
+      list = [...sameClass, ...others];
+    }
+    return list.slice(0, q ? 20 : 10);
+  }, [suggestedTeams, teamSearch, teamClass]);
 
   const visibleClasses = useMemo(() => {
     const q = classSearch.trim().toLowerCase();
@@ -104,14 +122,29 @@ const TeamTouchSelector: React.FC<TeamTouchSelectorProps> = ({
         )}
       </div>
 
-      {/* 1-Tap Suggested Teams for this discipline */}
+      {/* 1-Tap Suggested Teams for this discipline (searchable over all Distinte) */}
       {suggestedTeams.length > 0 && (
-        <div className="space-y-1.5">
-          <p className="text-[11px] font-display font-bold uppercase tracking-wider text-zinc-500">
-            Squadre rapide del torneo
-          </p>
-          <div className="flex flex-wrap gap-1.5">
-            {suggestedTeams.slice(0, 8).map((item) => {
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[11px] font-display font-bold uppercase tracking-wider text-zinc-500">
+              Squadre del torneo ({suggestedTeams.length})
+            </p>
+            {suggestedTeams.length > 8 && (
+              <div className="relative w-40">
+                <Search className="w-3 h-3 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={teamSearch}
+                  onChange={(e) => setTeamSearch(e.target.value)}
+                  placeholder="Filtra squadra o classe..."
+                  aria-label={`Filtra squadre ${sideLabel}`}
+                  className="w-full min-h-[32px] pl-7 pr-2 rounded-lg border border-zinc-200 bg-white text-xs text-[#09090B] focus:outline-none focus:border-[#FF5500]"
+                />
+              </div>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pr-0.5">
+            {visibleSuggestedTeams.map((item) => {
               const active =
                 teamClass === item.classe &&
                 teamName.trim().toLowerCase() === item.squadraNome.toLowerCase();
@@ -123,7 +156,7 @@ const TeamTouchSelector: React.FC<TeamTouchSelectorProps> = ({
                     onSelectSuggestedTeam(item.squadraNome, item.classe);
                     setPickerExpanded(false);
                   }}
-                  className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-display font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[38px] px-2.5 py-1 rounded-xl border text-xs font-display font-bold transition-colors cursor-pointer whitespace-nowrap ${
                     active
                       ? 'bg-[#FF5500] border-[#FF5500] text-white'
                       : 'bg-white border-zinc-200 text-[#09090B] hover:border-[#FF5500]'
@@ -384,6 +417,9 @@ export const RefereeMatchCreator: React.FC<RefereeMatchCreatorProps> = ({
           classeB,
           punteggioA: 0,
           punteggioB: 0,
+          ...(selectedDisciplina === 'Pallavolo'
+            ? { sets: [{ a: 0, b: 0 }], setCorrente: 1 as const }
+            : {}),
           stato: initialStatus,
           note: note.trim(),
           visibile: true,

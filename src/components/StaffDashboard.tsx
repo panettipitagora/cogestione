@@ -72,6 +72,7 @@ interface StaffDashboardProps {
   onResolveSegnalazione: (seg: SegnalazioneDocente) => Promise<void>;
   onSaveImpostazioni: (settings: ImpostazioniEvento) => Promise<void>;
   onSyncSeedToFirestore?: () => Promise<number>;
+  onSyncDistinteToFirestore?: () => Promise<number>;
 }
 
 export const StaffDashboard: React.FC<StaffDashboardProps> = (props) => {
@@ -160,6 +161,7 @@ export const StaffDashboard: React.FC<StaffDashboardProps> = (props) => {
           onDeleteTabellone={props.onDeleteTabellone}
           onSaveGaraOlimpiadi={props.onSaveGaraOlimpiadi}
           onDeleteGaraOlimpiadi={props.onDeleteGaraOlimpiadi}
+          onSyncDistinteToFirestore={props.onSyncDistinteToFirestore}
         />
       )}
 
@@ -199,6 +201,7 @@ export const StaffDashboard: React.FC<StaffDashboardProps> = (props) => {
           onSaveImpostazioni={props.onSaveImpostazioni}
           isDemoMode={props.isDemoMode}
           onSyncSeedToFirestore={props.onSyncSeedToFirestore}
+          onSyncDistinteToFirestore={props.onSyncDistinteToFirestore}
         />
       )}
     </div>

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { MatchStatus, PartitaTorneo } from '../types';
 import { isBracketLinkedMatch } from '../utils/bracketUtils';
+import { MAX_VOLLEY_SETS, normalizeVolleySets } from '../utils/tournamentUtils';
 
 interface RefereeScoreboardModalProps {
   match: PartitaTorneo;
@@ -18,6 +19,9 @@ interface RefereeScoreboardModalProps {
   onScoreDelta: (match: PartitaTorneo, team: 'A' | 'B', delta: number) => void;
   onSetAbsoluteScore: (match: PartitaTorneo, team: 'A' | 'B', score: number) => void;
   onStatusChange: (match: PartitaTorneo, stato: MatchStatus) => void;
+  onSelectVolleySet?: (match: PartitaTorneo, setNum: number) => void;
+  onAddVolleySet?: (match: PartitaTorneo) => void;
+  onRemoveLastVolleySet?: (match: PartitaTorneo) => void;
   onDeleteMatch: (id: string) => Promise<void>;
 }
 
@@ -27,17 +31,28 @@ export const RefereeScoreboardModal: React.FC<RefereeScoreboardModalProps> = ({
   onScoreDelta,
   onSetAbsoluteScore,
   onStatusChange,
+  onSelectVolleySet,
+  onAddVolleySet,
+  onRemoveLastVolleySet,
   onDeleteMatch,
 }) => {
+  const isVolley = match.disciplina === 'Pallavolo';
+  const volleyState = isVolley ? normalizeVolleySets(match) : null;
+  const activeSetIdx = volleyState ? volleyState.setCorrente - 1 : 0;
+  const activeSet = volleyState ? volleyState.sets[activeSetIdx] : null;
+
+  const activeScoreA = activeSet ? activeSet.a : match.punteggioA;
+  const activeScoreB = activeSet ? activeSet.b : match.punteggioB;
+
   const [editingScore, setEditingScore] = useState(false);
-  const [draftA, setDraftA] = useState(String(match.punteggioA));
-  const [draftB, setDraftB] = useState(String(match.punteggioB));
+  const [draftA, setDraftA] = useState(String(activeScoreA));
+  const [draftB, setDraftB] = useState(String(activeScoreB));
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
-    setDraftA(String(match.punteggioA));
-    setDraftB(String(match.punteggioB));
-  }, [match.punteggioA, match.punteggioB]);
+    setDraftA(String(activeScoreA));
+    setDraftB(String(activeScoreB));
+  }, [activeScoreA, activeScoreB, volleyState?.setCorrente]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -168,11 +183,83 @@ export const RefereeScoreboardModal: React.FC<RefereeScoreboardModalProps> = ({
               })}
             </div>
 
+            {/* Volleyball Set Bar (Up to 3 Sets) */}
+            {isVolley && volleyState && (
+              <div className="bg-white border border-zinc-200 rounded-2xl p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-display font-extrabold uppercase tracking-wider text-zinc-600">
+                    Gestione Set Pallavolo (max {MAX_VOLLEY_SETS})
+                  </span>
+                  {volleyState.sets.length >= 2 && (
+                    <span className="font-mono text-xs font-extrabold px-2.5 py-0.5 rounded-lg bg-[#09090B] text-white tabular-nums whitespace-nowrap shrink-0">
+                      Set vinti: {match.punteggioA} - {match.punteggioB}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {volleyState.sets.map((s, idx) => {
+                    const setNum = idx + 1;
+                    const active = volleyState.setCorrente === setNum;
+                    return (
+                      <button
+                        key={setNum}
+                        type="button"
+                        onClick={() => onSelectVolleySet?.(match, setNum)}
+                        className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-display font-extrabold tabular-nums transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#FF5500] text-white'
+                            : 'bg-[#F8FAFC] border border-zinc-200 text-[#09090B] hover:border-[#FF5500]'
+                        }`}
+                      >
+                        Set {setNum} · {s.a}-{s.b}
+                      </button>
+                    );
+                  })}
+
+                  {volleyState.sets.length < MAX_VOLLEY_SETS && onAddVolleySet && (
+                    <button
+                      type="button"
+                      onClick={() => onAddVolleySet(match)}
+                      className="min-h-[44px] px-3.5 py-2 rounded-xl border-2 border-dashed border-[#FF5500] text-[#FF5500] hover:bg-[#FFF7F2] text-xs sm:text-sm font-display font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Aggiungi Set {volleyState.sets.length + 1}</span>
+                    </button>
+                  )}
+
+                  {volleyState.sets.length > 1 && onRemoveLastVolleySet && (
+                    <button
+                      type="button"
+                      onClick={() => onRemoveLastVolleySet(match)}
+                      aria-label="Rimuovi ultimo set"
+                      className="min-h-[44px] px-3 py-2 rounded-xl border border-zinc-200 text-zinc-600 hover:text-red-600 hover:border-red-200 text-xs font-display font-bold inline-flex items-center gap-1 cursor-pointer ml-auto"
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                      <span>Rimuovi Set {volleyState.sets.length}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* Giant Courtside Scoreboard */}
             <div className="bg-[#09090B] text-white rounded-3xl p-5 sm:p-7 space-y-5">
               <div className="flex items-center justify-between text-xs text-zinc-400">
                 <span className="inline-flex items-center gap-1.5 font-display font-bold uppercase tracking-wider text-[#FF7A00]">
-                  {isLive ? 'In Diretta Pubblica' : match.stato === 'conclusa' ? 'Risultato Finale' : 'Pronta al Fischio'}
+                  {isVolley && volleyState
+                    ? `Set ${volleyState.setCorrente} di ${volleyState.sets.length} · ${
+                        isLive
+                          ? 'In Diretta'
+                          : match.stato === 'conclusa'
+                          ? 'Conclusa'
+                          : 'Pronta'
+                      }`
+                    : isLive
+                    ? 'In Diretta Pubblica'
+                    : match.stato === 'conclusa'
+                    ? 'Risultato Finale'
+                    : 'Pronta al Fischio'}
                 </span>
                 <button
                   type="button"
@@ -200,7 +287,7 @@ export const RefereeScoreboardModal: React.FC<RefereeScoreboardModalProps> = ({
                     data-testid="scoreboard-score-a"
                     className="font-mono text-6xl sm:text-7xl font-extrabold tabular-nums tracking-tight py-2"
                   >
-                    {match.punteggioA}
+                    {activeScoreA}
                   </p>
                 </div>
 
@@ -218,7 +305,7 @@ export const RefereeScoreboardModal: React.FC<RefereeScoreboardModalProps> = ({
                     data-testid="scoreboard-score-b"
                     className="font-mono text-6xl sm:text-7xl font-extrabold tabular-nums tracking-tight py-2"
                   >
-                    {match.punteggioB}
+                    {activeScoreB}
                   </p>
                 </div>
               </div>
@@ -232,7 +319,7 @@ export const RefereeScoreboardModal: React.FC<RefereeScoreboardModalProps> = ({
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label htmlFor="manual-score-a" className="block text-[11px] text-zinc-300 mb-1 truncate">
-                        Punti {match.squadraA}
+                        Punti {isVolley && volleyState ? `Set ${volleyState.setCorrente} ` : ''}{match.squadraA}
                       </label>
                       <input
                         id="manual-score-a"
@@ -246,7 +333,7 @@ export const RefereeScoreboardModal: React.FC<RefereeScoreboardModalProps> = ({
                     </div>
                     <div>
                       <label htmlFor="manual-score-b" className="block text-[11px] text-zinc-300 mb-1 truncate">
-                        Punti {match.squadraB}
+                        Punti {isVolley && volleyState ? `Set ${volleyState.setCorrente} ` : ''}{match.squadraB}
                       </label>
                       <input
                         id="manual-score-b"
@@ -292,7 +379,7 @@ export const RefereeScoreboardModal: React.FC<RefereeScoreboardModalProps> = ({
                 <button
                   type="button"
                   onClick={() => onScoreDelta(match, 'A', -1)}
-                  disabled={match.punteggioA <= 0}
+                  disabled={activeScoreA <= 0}
                   aria-label={`-1 punto ${match.squadraA}`}
                   className="w-full min-h-[48px] rounded-xl border border-zinc-300 bg-white hover:bg-zinc-100 disabled:opacity-40 active:scale-[0.98] text-[#09090B] font-display font-bold text-sm inline-flex items-center justify-center gap-1.5 transition-transform cursor-pointer"
                 >
@@ -321,7 +408,7 @@ export const RefereeScoreboardModal: React.FC<RefereeScoreboardModalProps> = ({
                 <button
                   type="button"
                   onClick={() => onScoreDelta(match, 'B', -1)}
-                  disabled={match.punteggioB <= 0}
+                  disabled={activeScoreB <= 0}
                   aria-label={`-1 punto ${match.squadraB}`}
                   className="w-full min-h-[48px] rounded-xl border border-zinc-300 bg-white hover:bg-zinc-100 disabled:opacity-40 active:scale-[0.98] text-[#09090B] font-display font-bold text-sm inline-flex items-center justify-center gap-1.5 transition-transform cursor-pointer"
                 >
@@ -334,7 +421,7 @@ export const RefereeScoreboardModal: React.FC<RefereeScoreboardModalProps> = ({
 
           {/* Bottom Thumb Action Row */}
           <div className="pt-2 pb-safe flex flex-col sm:flex-row gap-2.5">
-            {(match.punteggioA > 0 || match.punteggioB > 0) && (
+            {(activeScoreA > 0 || activeScoreB > 0) && (
               <button
                 type="button"
                 onClick={() => {
@@ -344,7 +431,7 @@ export const RefereeScoreboardModal: React.FC<RefereeScoreboardModalProps> = ({
                 className="min-h-[48px] px-4 rounded-xl border border-zinc-300 bg-white hover:bg-zinc-50 text-xs font-display font-bold text-zinc-700 inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <RotateCcw className="w-4 h-4" />
-                <span>Azzera 0 - 0</span>
+                <span>Azzera {isVolley && volleyState ? `Set ${volleyState.setCorrente}` : '0 - 0'}</span>
               </button>
             )}
 

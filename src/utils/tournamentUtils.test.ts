@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 import { CLASSI_PANETTI, CLASSI_PITAGORA, FASI_TORNEO } from '../data/schoolData';
 import type { ConvocazioneTorneo, PartitaTorneo } from '../types';
 import {
+  addVolleySet,
   adjustMatchScore,
+  adjustVolleySetScore,
   applyAbsoluteScore,
+  computeVolleyOverallScore,
   extractSuggestedTeams,
   formatStudentCallupSummary,
   formatTeacherRollCall,
@@ -13,9 +16,22 @@ import {
   getFieldPresetsForDiscipline,
   groupClassesByYear,
   matchesTeacherSearch,
+  MAX_VOLLEY_SETS,
+  normalizeVolleySets,
+  removeLastVolleySet,
+  selectVolleyActiveSet,
+  setVolleySetAbsoluteScore,
   substituteStudentInCallups,
+  syncVolleyStatusChange,
   validateNonMixedMatchInput,
 } from './tournamentUtils';
+import { CLASSI_ISTITUTO } from '../data/schoolData';
+import {
+  INITIAL_CONVOCAZIONI,
+  INITIAL_PARTITE,
+  INITIAL_SQUADRE,
+  INITIAL_TABELLONI,
+} from '../data/mockSeed';
 
 test('groupClassesByYear groups all 47 classes into 5 years and filters empty groups per sede', () => {
   const grouped = groupClassesByYear();
@@ -338,4 +354,96 @@ test('FASI_TORNEO starts from Ottavi di Finale and excludes group stages (Girone
     'Finale 3°/4° Posto',
     'Finale',
   ]);
+});
+
+test('Pallavolo multi-set helpers manage up to 3 sets, track active set, and compute sets won accurately', () => {
+  const baseVolley: PartitaTorneo = {
+    id: 'v_1',
+    disciplina: 'Pallavolo',
+    giorno: 1,
+    fase: 'Ottavi di Finale',
+    oraInizio: '10:00',
+    campo: 'Palestra Centrale',
+    squadraA: 'Real Volley',
+    classeA: '1A',
+    squadraB: 'FC 1B',
+    classeB: '1B',
+    punteggioA: 24,
+    punteggioB: 19,
+    stato: 'live',
+    visibile: true,
+    updatedBy: 'staff@panettipitagora.edu.it',
+  };
+
+  // Single-set mode keeps set 1 points as top-level score
+  const normalized = normalizeVolleySets(baseVolley);
+  assert.deepEqual(normalized, { sets: [{ a: 24, b: 19 }], setCorrente: 1 });
+  let m = adjustVolleySetScore(baseVolley, 'A', 1);
+  assert.equal(m.sets?.[0].a, 25);
+  assert.equal(m.punteggioA, 25);
+  assert.equal(m.punteggioB, 19);
+
+  // Add Set 2 -> Set 1 completed (1-0 in sets), active set moves to 2 (0-0)
+  m = addVolleySet(m);
+  assert.equal(m.sets?.length, 2);
+  assert.equal(m.setCorrente, 2);
+  assert.equal(m.punteggioA, 1);
+  assert.equal(m.punteggioB, 0);
+
+  // Set points in Set 2 (18-25) -> while live, Set 2 is still in progress until Set 3 or conclusa
+  m = setVolleySetAbsoluteScore(m, 'A', 18);
+  m = setVolleySetAbsoluteScore(m, 'B', 25);
+  assert.deepEqual(m.sets, [
+    { a: 25, b: 19 },
+    { a: 18, b: 25 },
+  ]);
+
+  // Add Set 3 (tie-break) -> Set 2 becomes completed -> 1-1 in sets
+  m = addVolleySet(m);
+  assert.equal(m.sets?.length, MAX_VOLLEY_SETS);
+  assert.equal(m.setCorrente, 3);
+  assert.equal(m.punteggioA, 1);
+  assert.equal(m.punteggioB, 1);
+
+  // Adding a 4th set is capped at MAX_VOLLEY_SETS (3)
+  const capped = addVolleySet(m);
+  assert.equal(capped.sets?.length, 3);
+
+  // Switching to Set 1 and editing keeps Set 3 intact; negative/99 bounds enforced
+  m = selectVolleyActiveSet(m, 1);
+  assert.equal(m.setCorrente, 1);
+  assert.equal(adjustVolleySetScore(setVolleySetAbsoluteScore(m, 'A', 0), 'A', -5).sets?.[0].a, 0);
+
+  // Score tie-break Set 3 (15-11) and mark Conclusa -> 2-1 overall sets
+  m = selectVolleyActiveSet(m, 3);
+  m = setVolleySetAbsoluteScore(m, 'A', 15);
+  m = setVolleySetAbsoluteScore(m, 'B', 11);
+  m = syncVolleyStatusChange(m, 'conclusa');
+  assert.equal(m.punteggioA, 2);
+  assert.equal(m.punteggioB, 1);
+  assert.deepEqual(computeVolleyOverallScore(m.sets!, 'conclusa'), { punteggioA: 2, punteggioB: 1 });
+
+  // Removing Set 3 clamps setCorrente back to 2 and reverts to 2-set state
+  const afterRemove = removeLastVolleySet(m);
+  assert.equal(afterRemove.sets?.length, 2);
+  assert.equal(afterRemove.setCorrente, 2);
+});
+
+test('Official 2026 Distinte seed loads all 84 teams without preset brackets, matches, or callups', () => {
+  const pallavoloTeams = INITIAL_SQUADRE.filter((s) => s.disciplina === 'Pallavolo');
+  const calcioTeams = INITIAL_SQUADRE.filter((s) => s.disciplina === 'Calcio');
+
+  assert.equal(pallavoloTeams.length, 44);
+  assert.equal(calcioTeams.length, 40);
+  assert.equal(INITIAL_SQUADRE.length, 84);
+  assert.equal(INITIAL_TABELLONI.length, 0);
+  assert.equal(INITIAL_CONVOCAZIONI.length, 0);
+  assert.equal(INITIAL_PARTITE.length, 0);
+
+  for (const team of INITIAL_SQUADRE) {
+    assert.ok(CLASSI_ISTITUTO.includes(team.classe), `Classe non valida: ${team.classe}`);
+    assert.equal(team.oraInizioDefault, '00:00');
+    assert.equal(team.oraFineDefault, '00:00');
+    assert.equal(team.convocazioniGenerate, false);
+  }
 });

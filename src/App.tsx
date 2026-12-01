@@ -13,6 +13,7 @@ import {
   INITIAL_SQUADRE,
   INITIAL_TABELLONI,
 } from './data/mockSeed';
+import { OFFICIAL_DISTINTE_SQUADRE } from './data/distinteSeed';
 import {
   auth,
   googleOAuthClientId,
@@ -51,6 +52,7 @@ import {
   subscribeLimEventData,
   subscribePublicImpostazioni,
   subscribeStaffAdminCollections,
+  syncOfficialDistinteToFirestore,
   syncOfficialDocentiAndSeedIfEmpty,
   updateUserSedeDoc,
   upsertPreRoleDoc,
@@ -986,6 +988,20 @@ function AppShell() {
     return res.seededCount;
   };
 
+  const handleSyncDistinteToFirestore = async () => {
+    if (isDemoMode) {
+      const existingIds = new Set(squadre.map((s) => s.id));
+      const missing = OFFICIAL_DISTINTE_SQUADRE.filter((s) => !existingIds.has(s.id));
+      if (missing.length > 0) {
+        setSquadre((prev) => [...prev, ...missing]);
+      }
+      return missing.length;
+    }
+    if (!currentUser) return 0;
+    const res = await syncOfficialDistinteToFirestore(currentUser.email);
+    return res.importedCount;
+  };
+
   const handleSelectDemo = (preset: DemoPresetId) => {
     setAuthError(null);
     setIsDemoMode(true);
@@ -1082,7 +1098,9 @@ function AppShell() {
   const resolvedView: ActiveView =
     activeView === 'staff' && !currentUser.isStaff
       ? 'dashboard'
-      : activeView === 'arbitro' && currentUser.arbitroTornei.length === 0
+      : activeView === 'arbitro' &&
+        !currentUser.isStaff &&
+        currentUser.arbitroTornei.length === 0
       ? 'dashboard'
       : activeView;
 
@@ -1144,8 +1162,10 @@ function AppShell() {
               onResolveSegnalazione={handleResolveSegnalazione}
               onSaveImpostazioni={handleSaveImpostazioni}
               onSyncSeedToFirestore={handleSyncSeedToFirestore}
+              onSyncDistinteToFirestore={handleSyncDistinteToFirestore}
             />
-          ) : resolvedView === 'arbitro' && currentUser.arbitroTornei.length > 0 ? (
+          ) : resolvedView === 'arbitro' &&
+            (currentUser.isStaff || currentUser.arbitroTornei.length > 0) ? (
             <RefereeConsole
               user={currentUser}
               partite={partite}

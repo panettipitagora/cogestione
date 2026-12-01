@@ -3,7 +3,9 @@ import type {
   ConvocazioneTorneo,
   Disciplina,
   GiornoEvento,
+  MatchStatus,
   PartitaTorneo,
+  VolleySetScore,
 } from '../types';
 
 export interface ClassYearGroup {
@@ -160,6 +162,201 @@ export function applyAbsoluteScore(
     ...match,
     punteggioA: team === 'A' ? cleanScore : match.punteggioA,
     punteggioB: team === 'B' ? cleanScore : match.punteggioB,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export const MAX_VOLLEY_SETS = 3;
+
+function clampVolleyPoint(value: number): number {
+  return Number.isFinite(value) ? Math.max(0, Math.min(99, Math.floor(value))) : 0;
+}
+
+export function normalizeVolleySets(
+  match: Pick<PartitaTorneo, 'punteggioA' | 'punteggioB' | 'sets' | 'setCorrente'>
+): { sets: VolleySetScore[]; setCorrente: 1 | 2 | 3 } {
+  const rawSets =
+    Array.isArray(match.sets) && match.sets.length > 0
+      ? match.sets.slice(0, MAX_VOLLEY_SETS).map((s) => ({
+          a: clampVolleyPoint(s.a),
+          b: clampVolleyPoint(s.b),
+        }))
+      : [
+          {
+            a: clampVolleyPoint(match.punteggioA),
+            b: clampVolleyPoint(match.punteggioB),
+          },
+        ];
+
+  const rawCur = Number.isFinite(match.setCorrente) ? Math.floor(match.setCorrente as number) : 1;
+  const clampedCur = Math.max(1, Math.min(rawSets.length, rawCur)) as 1 | 2 | 3;
+
+  return {
+    sets: rawSets,
+    setCorrente: clampedCur,
+  };
+}
+
+export function computeVolleyOverallScore(
+  sets: VolleySetScore[],
+  stato: MatchStatus
+): { punteggioA: number; punteggioB: number } {
+  if (sets.length <= 1) {
+    return {
+      punteggioA: clampVolleyPoint(sets[0]?.a ?? 0),
+      punteggioB: clampVolleyPoint(sets[0]?.b ?? 0),
+    };
+  }
+
+  let setsWonA = 0;
+  let setsWonB = 0;
+  sets.forEach((setScore, index) => {
+    const isCompletedSet = index < sets.length - 1 || stato === 'conclusa';
+    if (!isCompletedSet) return;
+    if (setScore.a > setScore.b) setsWonA += 1;
+    else if (setScore.b > setScore.a) setsWonB += 1;
+  });
+
+  return { punteggioA: setsWonA, punteggioB: setsWonB };
+}
+
+export function adjustVolleySetScore(
+  match: PartitaTorneo,
+  team: 'A' | 'B',
+  delta: number
+): PartitaTorneo {
+  const { sets, setCorrente } = normalizeVolleySets(match);
+  const idx = setCorrente - 1;
+  const nextSets = sets.map((s, i) => {
+    if (i !== idx) return s;
+    return {
+      a: team === 'A' ? clampVolleyPoint(s.a + delta) : s.a,
+      b: team === 'B' ? clampVolleyPoint(s.b + delta) : s.b,
+    };
+  });
+  const overall = computeVolleyOverallScore(nextSets, match.stato);
+  return {
+    ...match,
+    sets: nextSets,
+    setCorrente,
+    punteggioA: overall.punteggioA,
+    punteggioB: overall.punteggioB,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function setVolleySetAbsoluteScore(
+  match: PartitaTorneo,
+  team: 'A' | 'B',
+  rawScore: number
+): PartitaTorneo {
+  const { sets, setCorrente } = normalizeVolleySets(match);
+  const idx = setCorrente - 1;
+  const cleanScore = clampVolleyPoint(rawScore);
+  const nextSets = sets.map((s, i) => {
+    if (i !== idx) return s;
+    return {
+      a: team === 'A' ? cleanScore : s.a,
+      b: team === 'B' ? cleanScore : s.b,
+    };
+  });
+  const overall = computeVolleyOverallScore(nextSets, match.stato);
+  return {
+    ...match,
+    sets: nextSets,
+    setCorrente,
+    punteggioA: overall.punteggioA,
+    punteggioB: overall.punteggioB,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function addVolleySet(match: PartitaTorneo): PartitaTorneo {
+  const { sets } = normalizeVolleySets(match);
+  if (sets.length >= MAX_VOLLEY_SETS) {
+    const overall = computeVolleyOverallScore(sets, match.stato);
+    return {
+      ...match,
+      sets,
+      setCorrente: MAX_VOLLEY_SETS,
+      punteggioA: overall.punteggioA,
+      punteggioB: overall.punteggioB,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+  const nextSets: VolleySetScore[] = [...sets, { a: 0, b: 0 }];
+  const nextCur = nextSets.length as 1 | 2 | 3;
+  const overall = computeVolleyOverallScore(nextSets, match.stato);
+  return {
+    ...match,
+    sets: nextSets,
+    setCorrente: nextCur,
+    punteggioA: overall.punteggioA,
+    punteggioB: overall.punteggioB,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function removeLastVolleySet(match: PartitaTorneo): PartitaTorneo {
+  const { sets, setCorrente } = normalizeVolleySets(match);
+  if (sets.length <= 1) {
+    const overall = computeVolleyOverallScore(sets, match.stato);
+    return {
+      ...match,
+      sets,
+      setCorrente: 1,
+      punteggioA: overall.punteggioA,
+      punteggioB: overall.punteggioB,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+  const nextSets = sets.slice(0, sets.length - 1);
+  const nextCur = Math.min(setCorrente, nextSets.length) as 1 | 2 | 3;
+  const overall = computeVolleyOverallScore(nextSets, match.stato);
+  return {
+    ...match,
+    sets: nextSets,
+    setCorrente: nextCur,
+    punteggioA: overall.punteggioA,
+    punteggioB: overall.punteggioB,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function selectVolleyActiveSet(
+  match: PartitaTorneo,
+  targetSetNumber: number
+): PartitaTorneo {
+  const { sets } = normalizeVolleySets(match);
+  const nextCur = Math.max(1, Math.min(sets.length, Math.floor(targetSetNumber))) as 1 | 2 | 3;
+  return {
+    ...match,
+    sets,
+    setCorrente: nextCur,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function syncVolleyStatusChange(
+  match: PartitaTorneo,
+  nextStatus: MatchStatus
+): PartitaTorneo {
+  if (match.disciplina !== 'Pallavolo') {
+    return {
+      ...match,
+      stato: nextStatus,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+  const { sets, setCorrente } = normalizeVolleySets(match);
+  const overall = computeVolleyOverallScore(sets, nextStatus);
+  return {
+    ...match,
+    stato: nextStatus,
+    sets,
+    setCorrente,
+    punteggioA: overall.punteggioA,
+    punteggioB: overall.punteggioB,
     updatedAt: new Date().toISOString(),
   };
 }

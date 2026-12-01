@@ -10,6 +10,7 @@ import {
   Radio,
   Trash2,
 } from 'lucide-react';
+import { DISCIPLINE } from '../data/schoolData';
 import type {
   ConvocazioneTorneo,
   Disciplina,
@@ -22,7 +23,18 @@ import type {
   UserProfile,
 } from '../types';
 import { isBracketLinkedMatch } from '../utils/bracketUtils';
-import { adjustMatchScore, applyAbsoluteScore } from '../utils/tournamentUtils';
+import {
+  addVolleySet,
+  adjustMatchScore,
+  adjustVolleySetScore,
+  applyAbsoluteScore,
+  MAX_VOLLEY_SETS,
+  normalizeVolleySets,
+  removeLastVolleySet,
+  selectVolleyActiveSet,
+  setVolleySetAbsoluteScore,
+  syncVolleyStatusChange,
+} from '../utils/tournamentUtils';
 import { OlimpiadiIndividualPanel } from './OlimpiadiIndividualPanel';
 import { RefereeMatchCreator } from './RefereeMatchCreator';
 import { RefereeScoreboardModal } from './RefereeScoreboardModal';
@@ -68,7 +80,10 @@ export const RefereeConsole: React.FC<RefereeConsoleProps> = ({
   onSaveGaraOlimpiadi,
   onDeleteGaraOlimpiadi,
 }) => {
-  const assignedDisciplines = user.arbitroTornei;
+  const assignedDisciplines = useMemo<Disciplina[]>(
+    () => (user.isStaff ? [...DISCIPLINE] : user.arbitroTornei),
+    [user.isStaff, user.arbitroTornei]
+  );
   const bracketDisciplines = useMemo<Disciplina[]>(
     () => assignedDisciplines.filter((d) => d !== 'Olimpiadi'),
     [assignedDisciplines]
@@ -99,7 +114,9 @@ export const RefereeConsole: React.FC<RefereeConsoleProps> = ({
           real &&
           (real.punteggioA !== opt.punteggioA ||
             real.punteggioB !== opt.punteggioB ||
-            real.stato !== opt.stato)
+            real.stato !== opt.stato ||
+            (real.setCorrente ?? 1) !== (opt.setCorrente ?? 1) ||
+            JSON.stringify(real.sets ?? []) !== JSON.stringify(opt.sets ?? []))
         ) {
           next[id] = opt;
         } else if (real) {
@@ -194,7 +211,10 @@ export const RefereeConsole: React.FC<RefereeConsoleProps> = ({
 
   const handleScoreDelta = (match: PartitaTorneo, team: 'A' | 'B', delta: number) => {
     const latest = optimisticRef.current[match.id] ?? match;
-    const updated = adjustMatchScore(latest, team, delta);
+    const updated =
+      latest.disciplina === 'Pallavolo'
+        ? adjustVolleySetScore(latest, team, delta)
+        : adjustMatchScore(latest, team, delta);
     commitOptimisticMatch(updated);
   };
 
@@ -204,17 +224,31 @@ export const RefereeConsole: React.FC<RefereeConsoleProps> = ({
     score: number
   ) => {
     const latest = optimisticRef.current[match.id] ?? match;
-    const updated = applyAbsoluteScore(latest, team, score);
+    const updated =
+      latest.disciplina === 'Pallavolo'
+        ? setVolleySetAbsoluteScore(latest, team, score)
+        : applyAbsoluteScore(latest, team, score);
     commitOptimisticMatch(updated);
   };
 
   const handleStatusChange = (match: PartitaTorneo, stato: MatchStatus) => {
     const latest = optimisticRef.current[match.id] ?? match;
-    commitOptimisticMatch({
-      ...latest,
-      stato,
-      updatedAt: new Date().toISOString(),
-    });
+    commitOptimisticMatch(syncVolleyStatusChange(latest, stato));
+  };
+
+  const handleSelectVolleySet = (match: PartitaTorneo, setNum: number) => {
+    const latest = optimisticRef.current[match.id] ?? match;
+    commitOptimisticMatch(selectVolleyActiveSet(latest, setNum));
+  };
+
+  const handleAddVolleySet = (match: PartitaTorneo) => {
+    const latest = optimisticRef.current[match.id] ?? match;
+    commitOptimisticMatch(addVolleySet(latest));
+  };
+
+  const handleRemoveLastVolleySet = (match: PartitaTorneo) => {
+    const latest = optimisticRef.current[match.id] ?? match;
+    commitOptimisticMatch(removeLastVolleySet(latest));
   };
 
   const handleCreateMatch = async (
@@ -333,6 +367,7 @@ export const RefereeConsole: React.FC<RefereeConsoleProps> = ({
           tabelloni={tabelloni}
           squadre={squadre}
           canEditForDiscipline={(d) => bracketDisciplines.includes(d)}
+          canDeleteBlocks={user.isStaff}
           userEmail={user.email}
           onSaveTabellone={onSaveTabellone}
           initialDisciplina={bracketDisciplines[0]}
@@ -431,6 +466,14 @@ export const RefereeConsole: React.FC<RefereeConsoleProps> = ({
                   {visibleMatches.map((match) => {
                     const isLive = match.stato === 'live';
                     const isLinkedBracket = isBracketLinkedMatch(match);
+                    const isVolley = match.disciplina === 'Pallavolo';
+                    const volleyState = isVolley ? normalizeVolleySets(match) : null;
+                    const activeSetScore = volleyState
+                      ? volleyState.sets[volleyState.setCorrente - 1]
+                      : null;
+                    const displayScoreA = activeSetScore ? activeSetScore.a : match.punteggioA;
+                    const displayScoreB = activeSetScore ? activeSetScore.b : match.punteggioB;
+
                     return (
                       <article
                         key={match.id}
@@ -498,6 +541,47 @@ export const RefereeConsole: React.FC<RefereeConsoleProps> = ({
                       })}
                     </div>
 
+                    {/* Volleyball Multi-Set Switcher (Up to 3 Sets) */}
+                    {isVolley && volleyState && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 bg-[#F8FAFC] border border-zinc-200 rounded-xl px-2.5 py-2">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {volleyState.sets.map((s, idx) => {
+                            const setNum = idx + 1;
+                            const isActiveSet = volleyState.setCorrente === setNum;
+                            return (
+                              <button
+                                key={setNum}
+                                type="button"
+                                onClick={() => handleSelectVolleySet(match, setNum)}
+                                className={`min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-display font-bold tabular-nums transition-colors cursor-pointer ${
+                                  isActiveSet
+                                    ? 'bg-[#FF5500] text-white'
+                                    : 'bg-white border border-zinc-200 text-zinc-700 hover:border-[#FF5500]'
+                                }`}
+                              >
+                                Set {setNum} ({s.a}-{s.b})
+                              </button>
+                            );
+                          })}
+                          {volleyState.sets.length < MAX_VOLLEY_SETS && (
+                            <button
+                              type="button"
+                              onClick={() => handleAddVolleySet(match)}
+                              className="min-h-[36px] px-2.5 py-1 rounded-lg border border-dashed border-[#FF5500] text-[#FF5500] hover:bg-[#FFF7F2] text-xs font-display font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>Set {volleyState.sets.length + 1}</span>
+                            </button>
+                          )}
+                        </div>
+                        {volleyState.sets.length >= 2 && (
+                          <span className="font-mono text-[11px] font-extrabold text-[#09090B] tabular-nums">
+                            Set vinti: {match.punteggioA}-{match.punteggioB}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
                     {/* Graphical Interactive Scoreboard Display */}
                     <button
                       type="button"
@@ -515,11 +599,16 @@ export const RefereeConsole: React.FC<RefereeConsoleProps> = ({
                           </p>
                         </div>
 
-                        <div className="flex items-center justify-center shrink-0">
+                        <div className="flex flex-col items-center justify-center shrink-0">
+                          {isVolley && volleyState && (
+                            <span className="text-[10px] font-display font-bold uppercase tracking-wider text-[#FF7A00] mb-0.5">
+                              Set {volleyState.setCorrente}/{volleyState.sets.length}
+                            </span>
+                          )}
                           <div className="font-mono text-3xl sm:text-4xl font-extrabold tabular-nums tracking-tight whitespace-nowrap">
-                            <span>{match.punteggioA}</span>
+                            <span>{displayScoreA}</span>
                             <span className="text-zinc-500 mx-1.5">-</span>
-                            <span>{match.punteggioB}</span>
+                            <span>{displayScoreB}</span>
                           </div>
                         </div>
 
@@ -544,7 +633,7 @@ export const RefereeConsole: React.FC<RefereeConsoleProps> = ({
                           <button
                             type="button"
                             onClick={() => handleScoreDelta(match, 'A', -1)}
-                            disabled={match.punteggioA <= 0}
+                            disabled={displayScoreA <= 0}
                             aria-label={`Diminuisci punteggio ${match.squadraA}`}
                             className="w-12 sm:w-14 min-h-[54px] rounded-xl border border-zinc-300 bg-white hover:bg-zinc-100 disabled:opacity-40 active:scale-95 flex items-center justify-center text-[#09090B] transition-transform cursor-pointer shrink-0"
                           >
@@ -570,7 +659,7 @@ export const RefereeConsole: React.FC<RefereeConsoleProps> = ({
                           <button
                             type="button"
                             onClick={() => handleScoreDelta(match, 'B', -1)}
-                            disabled={match.punteggioB <= 0}
+                            disabled={displayScoreB <= 0}
                             aria-label={`Diminuisci punteggio ${match.squadraB}`}
                             className="w-12 sm:w-14 min-h-[54px] rounded-xl border border-zinc-300 bg-white hover:bg-zinc-100 disabled:opacity-40 active:scale-95 flex items-center justify-center text-[#09090B] transition-transform cursor-pointer shrink-0"
                           >
@@ -644,7 +733,7 @@ export const RefereeConsole: React.FC<RefereeConsoleProps> = ({
                 <OlimpiadiIndividualPanel
                   gare={scopedOlimpiadiGare}
                   userEmail={user.email}
-                  canEditStructure={false}
+                  canEditStructure={user.isStaff}
                   canScore
                   defaultDay={defaultDay}
                   onSaveGara={onSaveGaraOlimpiadi}
@@ -664,6 +753,9 @@ export const RefereeConsole: React.FC<RefereeConsoleProps> = ({
           onScoreDelta={handleScoreDelta}
           onSetAbsoluteScore={handleSetAbsoluteScore}
           onStatusChange={handleStatusChange}
+          onSelectVolleySet={handleSelectVolleySet}
+          onAddVolleySet={handleAddVolleySet}
+          onRemoveLastVolleySet={handleRemoveLastVolleySet}
           onDeleteMatch={onDeletePartita}
         />
       )}

@@ -8,7 +8,17 @@ import type {
   MatchStatus,
   PartitaTorneo,
 } from '../../types';
-import { adjustMatchScore, groupClassesByYear, validateNonMixedMatchInput } from '../../utils/tournamentUtils';
+import {
+  MAX_VOLLEY_SETS,
+  addVolleySet,
+  adjustMatchScore,
+  adjustVolleySetScore,
+  groupClassesByYear,
+  normalizeVolleySets,
+  selectVolleyActiveSet,
+  syncVolleyStatusChange,
+  validateNonMixedMatchInput,
+} from '../../utils/tournamentUtils';
 import { OlimpiadiIndividualPanel } from '../OlimpiadiIndividualPanel';
 
 interface StaffMatchesTabProps {
@@ -88,7 +98,10 @@ export const StaffMatchesTab: React.FC<StaffMatchesTabProps> = ({
   };
 
   const handleQuickScore = async (match: PartitaTorneo, team: 'A' | 'B', delta: number) => {
-    const updated = adjustMatchScore(match, team, delta);
+    const updated =
+      match.disciplina === 'Pallavolo'
+        ? adjustVolleySetScore(match, team, delta)
+        : adjustMatchScore(match, team, delta);
     await onSavePartita(
       {
         ...updated,
@@ -102,11 +115,43 @@ export const StaffMatchesTab: React.FC<StaffMatchesTabProps> = ({
   };
 
   const handleQuickStatus = async (match: PartitaTorneo, nextStatus: MatchStatus) => {
+    const updated =
+      match.disciplina === 'Pallavolo'
+        ? syncVolleyStatusChange(match, nextStatus)
+        : { ...match, stato: nextStatus };
     await onSavePartita(
       {
-        ...match,
-        stato: nextStatus,
-        note: match.note ?? '',
+        ...updated,
+        note: updated.note ?? '',
+        visibile: true,
+        updatedBy: staffEmail,
+      },
+      false
+    );
+  };
+
+  const handleQuickSelectSet = async (match: PartitaTorneo, setNumber: number) => {
+    if (match.disciplina !== 'Pallavolo') return;
+    const updated = selectVolleyActiveSet(match, setNumber);
+    await onSavePartita(
+      {
+        ...updated,
+        note: updated.note ?? '',
+        visibile: true,
+        updatedBy: staffEmail,
+      },
+      false
+    );
+  };
+
+  const handleQuickAddSet = async (match: PartitaTorneo) => {
+    if (match.disciplina !== 'Pallavolo') return;
+    const updated = addVolleySet(match);
+    await onSavePartita(
+      {
+        ...updated,
+        stato: updated.stato === 'in_programma' ? 'live' : updated.stato,
+        note: updated.note ?? '',
         visibile: true,
         updatedBy: staffEmail,
       },
@@ -134,11 +179,18 @@ export const StaffMatchesTab: React.FC<StaffMatchesTabProps> = ({
     setError(null);
     const id = editingId ?? `part_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const existing = editingId ? partite.find((p) => p.id === editingId) : undefined;
+    const volleyMeta =
+      disciplina === 'Pallavolo'
+        ? existing?.sets && existing.sets.length > 0
+          ? { sets: existing.sets, setCorrente: existing.setCorrente ?? 1 }
+          : { sets: [{ a: 0, b: 0 }], setCorrente: 1 }
+        : {};
     await onSavePartita(
       {
         ...(existing?.tabelloneId ? { tabelloneId: existing.tabelloneId } : {}),
         ...(existing?.tabelloneNodeId ? { tabelloneNodeId: existing.tabelloneNodeId } : {}),
         ...(existing?.tabelloneTitolo ? { tabelloneTitolo: existing.tabelloneTitolo } : {}),
+        ...volleyMeta,
         id,
         disciplina,
         giorno,
@@ -430,7 +482,14 @@ export const StaffMatchesTab: React.FC<StaffMatchesTabProps> = ({
         </div>
 
         <div className="divide-y divide-zinc-100">
-          {partite.map((p) => (
+          {partite.map((p) => {
+            const isVolley = p.disciplina === 'Pallavolo';
+            const volleyState = isVolley ? normalizeVolleySets(p) : null;
+            const activeIndex = volleyState ? volleyState.setCorrente - 1 : 0;
+            const activeSetPoints = volleyState
+              ? volleyState.sets[activeIndex] ?? { a: 0, b: 0 }
+              : null;
+            return (
             <article key={p.id} className="py-4 space-y-3">
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0 space-y-1">
@@ -452,8 +511,50 @@ export const StaffMatchesTab: React.FC<StaffMatchesTabProps> = ({
                     <span className="text-zinc-500">{p.campo}</span>
                   </div>
                   <p className="font-display font-bold text-sm text-[#09090B]">
-                    {p.squadraA} ({p.classeA}) <span className="font-mono px-1.5 text-[#FF5500]">{p.punteggioA} - {p.punteggioB}</span> {p.squadraB} ({p.classeB})
+                    {p.squadraA} ({p.classeA}){' '}
+                    <span className="font-mono px-1.5 text-[#FF5500]">
+                      {activeSetPoints
+                        ? `${activeSetPoints.a} - ${activeSetPoints.b}`
+                        : `${p.punteggioA} - ${p.punteggioB}`}
+                    </span>{' '}
+                    {p.squadraB} ({p.classeB})
+                    {isVolley && (
+                      <span className="ml-2 text-xs font-mono text-zinc-500">
+                        (Set: {p.punteggioA}-{p.punteggioB})
+                      </span>
+                    )}
                   </p>
+                  {volleyState && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      {volleyState.sets.map((s, idx) => {
+                        const setNum = idx + 1;
+                        const active = idx === activeIndex;
+                        return (
+                          <button
+                            key={setNum}
+                            type="button"
+                            onClick={() => handleQuickSelectSet(p, setNum)}
+                            className={`px-2 py-0.5 rounded text-[11px] font-mono font-bold transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-[#09090B] text-white'
+                                : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'
+                            }`}
+                          >
+                            Set {setNum}: {s.a}-{s.b}
+                          </button>
+                        );
+                      })}
+                      {volleyState.sets.length < MAX_VOLLEY_SETS && (
+                        <button
+                          type="button"
+                          onClick={() => handleQuickAddSet(p)}
+                          className="px-2 py-0.5 rounded border border-[#FF5500]/40 bg-[#FFF7F2] text-[#FF5500] text-[11px] font-display font-bold hover:bg-[#FF5500] hover:text-white transition-colors cursor-pointer"
+                        >
+                          + Set
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
                   <button
@@ -543,7 +644,8 @@ export const StaffMatchesTab: React.FC<StaffMatchesTabProps> = ({
                 </div>
               </div>
             </article>
-          ))}
+            );
+          })}
         </div>
       </section>
         </div>

@@ -251,6 +251,7 @@ export function buildTeamCallups(
     const clean = name.trim();
     if (clean.length < 2) return;
     const key = clean.toLowerCase();
+    if (key === 'non presente nel modulo' || key === 'da definire') return;
     if (seen.has(key)) return;
     seen.add(key);
     players.push(clean);
@@ -644,6 +645,8 @@ export function buildMatchesFromBracket(
       classeB: node.slotB.classe.trim().slice(0, 20),
       punteggioA: Math.max(0, Math.min(999, Math.floor(node.punteggioA || 0))),
       punteggioB: Math.max(0, Math.min(999, Math.floor(node.punteggioB || 0))),
+      ...(prev?.sets ? { sets: prev.sets } : {}),
+      ...(prev?.setCorrente ? { setCorrente: prev.setCorrente } : {}),
       stato: node.stato,
       note: prev?.note ?? '',
       tabelloneId: bracket.id.slice(0, 120),

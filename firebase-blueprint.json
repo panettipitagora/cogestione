@@ -303,6 +303,12 @@
         "punteggioB": {
           "type": "number"
         },
+        "sets": {
+          "type": "array"
+        },
+        "setCorrente": {
+          "type": "number"
+        },
         "stato": {
           "type": "string",
           "enum": ["in_programma", "live", "conclusa"]

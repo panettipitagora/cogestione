@@ -346,7 +346,14 @@ export const LiveScoreboard: React.FC<LiveScoreboardProps> = React.memo(({
                     </p>
                   </div>
 
-                  <div className="flex items-center justify-center shrink-0">
+                  <div className="flex flex-col items-center justify-center shrink-0 gap-1">
+                    {partita.disciplina === 'Pallavolo' &&
+                      partita.sets &&
+                      partita.sets.length >= 2 && (
+                        <span className="text-[10px] font-display font-extrabold uppercase tracking-wider text-zinc-500">
+                          Set
+                        </span>
+                      )}
                     <div
                       className={`bg-[#09090B] text-white rounded-lg font-mono font-bold tabular-nums tracking-tight whitespace-nowrap ${
                         limMode ? 'px-3.5 py-2 text-xl xl:text-2xl' : 'px-3 py-2 text-lg sm:text-xl'
@@ -373,6 +380,29 @@ export const LiveScoreboard: React.FC<LiveScoreboardProps> = React.memo(({
                     </p>
                   </div>
                 </div>
+
+                {partita.disciplina === 'Pallavolo' &&
+                  partita.sets &&
+                  partita.sets.length >= 2 && (
+                    <div className="flex items-center justify-center flex-wrap gap-1.5 pb-3">
+                      {partita.sets.map((s, idx) => {
+                        const setNum = idx + 1;
+                        const isActiveSet = isLive && (partita.setCorrente ?? 1) === setNum;
+                        return (
+                          <span
+                            key={setNum}
+                            className={`px-2 py-0.5 rounded font-mono text-[11px] font-bold tabular-nums ${
+                              isActiveSet
+                                ? 'bg-[#FF5500] text-white'
+                                : 'bg-[#F8FAFC] border border-zinc-200 text-zinc-700'
+                            }`}
+                          >
+                            {setNum}° {s.a}-{s.b}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
 
                 {/* Bottom Schedule & Field */}
                 <div

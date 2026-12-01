@@ -17,6 +17,7 @@ interface StaffSettingsTabProps {
   onSaveImpostazioni: (settings: ImpostazioniEvento) => Promise<void>;
   isDemoMode: boolean;
   onSyncSeedToFirestore?: () => Promise<number>;
+  onSyncDistinteToFirestore?: () => Promise<number>;
 }
 
 const STATO_OPTIONS: { value: StatoEvento; label: string; desc: string }[] = [
@@ -33,6 +34,7 @@ export const StaffSettingsTab: React.FC<StaffSettingsTabProps> = ({
   onSaveImpostazioni,
   isDemoMode,
   onSyncSeedToFirestore,
+  onSyncDistinteToFirestore,
 }) => {
   const [giornoEvento, setGiornoEvento] = useState<StatoEvento>(() =>
     resolveStatoEvento(impostazioni.giornoEvento)
@@ -79,6 +81,16 @@ export const StaffSettingsTab: React.FC<StaffSettingsTabProps> = ({
       count > 0
         ? `Sincronizzazione completata: ${count} record ufficiali caricati su Firestore.`
         : 'Il database Firestore contiene già i dati ufficiali.'
+    );
+  };
+
+  const handleDistinteClick = async () => {
+    if (!onSyncDistinteToFirestore) return;
+    const count = await onSyncDistinteToFirestore();
+    setSyncResult(
+      count > 0
+        ? `Distinte 2026 importate: ${count} squadre caricate su Firestore (senza tabelloni né orari).`
+        : 'Tutte le 84 squadre delle Distinte 2026 sono già presenti su Firestore.'
     );
   };
 
@@ -310,6 +322,15 @@ export const StaffSettingsTab: React.FC<StaffSettingsTabProps> = ({
             >
               Sincronizza 172 Docenti &amp; Dati Iniziali su Firestore
             </button>
+            {onSyncDistinteToFirestore && (
+              <button
+                type="button"
+                onClick={handleDistinteClick}
+                className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-[#FF5500] hover:bg-[#FF7A00] text-white font-display font-bold text-sm transition-colors cursor-pointer"
+              >
+                Importa solo Distinte 2026 (Calcio &amp; Pallavolo · 84 squadre)
+              </button>
+            )}
             {syncResult && (
               <p className="text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg p-3">
                 {syncResult}

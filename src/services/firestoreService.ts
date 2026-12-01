@@ -23,6 +23,7 @@ import {
   INITIAL_SQUADRE,
   INITIAL_TABELLONI,
 } from '../data/mockSeed';
+import { OFFICIAL_DISTINTE_SQUADRE } from '../data/distinteSeed';
 import type {
   AttivitaClasse,
   ConvocazioneTorneo,
@@ -609,7 +610,14 @@ export async function savePartitaDoc(
   isNew: boolean
 ): Promise<void> {
   const firestore = ensureDb();
-  const payload = {
+  const normalizedSets =
+    Array.isArray(item.sets) && item.sets.length > 0
+      ? item.sets.slice(0, 3).map((s) => ({
+          a: Math.max(0, Math.min(99, Math.floor(Number(s?.a) || 0))),
+          b: Math.max(0, Math.min(99, Math.floor(Number(s?.b) || 0))),
+        }))
+      : null;
+  const payload: Record<string, unknown> = {
     disciplina: item.disciplina,
     giorno: item.giorno,
     fase: item.fase.trim().slice(0, 60),
@@ -629,6 +637,14 @@ export async function savePartitaDoc(
     visibile: item.visibile,
     updatedBy: item.updatedBy.trim().slice(0, 160),
   };
+  if (normalizedSets) {
+    payload.sets = normalizedSets;
+    const rawSet = Math.floor(Number(item.setCorrente) || 1);
+    payload.setCorrente = Math.max(1, Math.min(3, Math.min(normalizedSets.length, rawSet)));
+  } else if (item.disciplina === 'Pallavolo' && isNew) {
+    payload.sets = [{ a: 0, b: 0 }];
+    payload.setCorrente = 1;
+  }
   try {
     if (isNew) {
       await setDoc(doc(firestore, 'partite_tornei', item.id), {
@@ -914,8 +930,9 @@ export async function syncOfficialDocentiAndSeedIfEmpty(staffEmail: string): Pro
   if (existingAtt.empty) {
     const batch = writeBatch(firestore);
     for (const att of INITIAL_ATTIVITA_CLASSI) {
-      batch.set(doc(firestore, 'attivita_classi', att.id), {
-        ...att,
+      const { id, ...rest } = att;
+      batch.set(doc(firestore, 'attivita_classi', id), {
+        ...rest,
         updatedBy: staffEmail,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -923,8 +940,9 @@ export async function syncOfficialDocentiAndSeedIfEmpty(staffEmail: string): Pro
       seededCount += 1;
     }
     for (const conv of INITIAL_CONVOCAZIONI) {
-      batch.set(doc(firestore, 'convocazioni_tornei', conv.id), {
-        ...conv,
+      const { id, ...rest } = conv;
+      batch.set(doc(firestore, 'convocazioni_tornei', id), {
+        ...rest,
         updatedBy: staffEmail,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -932,8 +950,9 @@ export async function syncOfficialDocentiAndSeedIfEmpty(staffEmail: string): Pro
       seededCount += 1;
     }
     for (const part of INITIAL_PARTITE) {
-      batch.set(doc(firestore, 'partite_tornei', part.id), {
-        ...part,
+      const { id, ...rest } = part;
+      batch.set(doc(firestore, 'partite_tornei', id), {
+        ...rest,
         updatedBy: staffEmail,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -941,8 +960,9 @@ export async function syncOfficialDocentiAndSeedIfEmpty(staffEmail: string): Pro
       seededCount += 1;
     }
     for (const sq of INITIAL_SQUADRE) {
-      batch.set(doc(firestore, 'squadre_tornei', sq.id), {
-        ...sq,
+      const { id, ...rest } = sq;
+      batch.set(doc(firestore, 'squadre_tornei', id), {
+        ...rest,
         updatedBy: staffEmail,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -978,6 +998,40 @@ export async function syncOfficialDocentiAndSeedIfEmpty(staffEmail: string): Pro
   }
 
   return { seededCount };
+}
+
+export async function syncOfficialDistinteToFirestore(
+  staffEmail: string
+): Promise<{ importedCount: number }> {
+  const firestore = ensureDb();
+  const existingSnap = await getDocs(
+    query(collection(firestore, 'squadre_tornei'), where('visibile', '==', true))
+  );
+  const existingIds = new Set(existingSnap.docs.map((d) => d.id));
+  const missing = OFFICIAL_DISTINTE_SQUADRE.filter((sq) => !existingIds.has(sq.id));
+  if (missing.length === 0) {
+    return { importedCount: 0 };
+  }
+
+  let importedCount = 0;
+  const CHUNK_SIZE = 400;
+  for (let i = 0; i < missing.length; i += CHUNK_SIZE) {
+    const chunk = missing.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(firestore);
+    for (const sq of chunk) {
+      const { id, ...rest } = sq;
+      batch.set(doc(firestore, 'squadre_tornei', id), {
+        ...rest,
+        updatedBy: staffEmail,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      importedCount += 1;
+    }
+    await batch.commit();
+  }
+
+  return { importedCount };
 }
 
 export function normalizeArbitroInput(disciplines: string[]): Disciplina[] {

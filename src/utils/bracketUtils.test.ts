@@ -71,6 +71,18 @@ test('buildTeamCallups detects team class and generates callups for captain and 
   assert.equal(callups[0].squadraNome, 'Real Panetti');
   assert.equal(callups[1].classe, '4 ITIA_A');
   assert.equal(callups[2].classe, '4 ITIA_A');
+
+  const noCaptainTeam: SquadraTorneo = {
+    ...makeTeam('t_1i', 'FC 1I', '1I', 'Calcio'),
+    capitano: 'Non presente nel modulo',
+    membri: ['Francesco De Tullio', 'Andrea Bruno'],
+  };
+  const noCaptainCallups = buildTeamCallups(noCaptainTeam, 'staff@panettipitagora.edu.it');
+  assert.equal(noCaptainCallups.length, 2);
+  assert.equal(
+    noCaptainCallups.some((c) => c.studenteNome.toLowerCase().includes('non presente')),
+    false
+  );
 });
 
 test('computeBracketSize and getRoundLabel map team counts cleanly to power-of-2 knockout rounds', () => {

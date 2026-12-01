@@ -80,6 +80,11 @@ export interface ConvocazioneTorneo {
   updatedAt?: string;
 }
 
+export interface VolleySetScore {
+  a: number;
+  b: number;
+}
+
 export interface PartitaTorneo {
   id: string;
   disciplina: Disciplina;
@@ -93,6 +98,8 @@ export interface PartitaTorneo {
   classeB: string;
   punteggioA: number;
   punteggioB: number;
+  sets?: VolleySetScore[];
+  setCorrente?: number;
   stato: MatchStatus;
   note?: string;
   tabelloneId?: string;

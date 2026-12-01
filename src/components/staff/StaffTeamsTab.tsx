@@ -1,10 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
+  Database,
   GitBranch,
   Layers,
   Pencil,
   RefreshCw,
+  Search,
   Shuffle,
   Trash2,
   UserPlus,
@@ -63,6 +65,7 @@ interface StaffTeamsTabProps {
     isNew: boolean
   ) => Promise<void>;
   onDeleteGaraOlimpiadi?: (id: string) => Promise<void>;
+  onSyncDistinteToFirestore?: () => Promise<number>;
 }
 
 export const StaffTeamsTab: React.FC<StaffTeamsTabProps> = ({
@@ -77,6 +80,7 @@ export const StaffTeamsTab: React.FC<StaffTeamsTabProps> = ({
   onDeleteTabellone,
   onSaveGaraOlimpiadi,
   onDeleteGaraOlimpiadi,
+  onSyncDistinteToFirestore,
 }) => {
   const [selectedDisciplina, setSelectedDisciplina] = useState<Disciplina>('Calcio');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -103,6 +107,12 @@ export const StaffTeamsTab: React.FC<StaffTeamsTabProps> = ({
   const [activeBracketId, setActiveBracketId] = useState<string | null>(null);
   const [confirmDeleteBracketId, setConfirmDeleteBracketId] = useState<string | null>(null);
 
+  // Roster filters for browsing 84+ Distinte teams cleanly
+  const [teamSearch, setTeamSearch] = useState('');
+  const [teamSedeFilter, setTeamSedeFilter] = useState<'' | SedeIstituto>('');
+  const [teamBandFilter, setTeamBandFilter] = useState<FasciaClassi>('');
+  const [syncingDistinte, setSyncingDistinte] = useState(false);
+
   const yearGroups = useMemo(() => groupClassesByYear(), []);
 
   const disciplineTeams = useMemo(
@@ -112,6 +122,25 @@ export const StaffTeamsTab: React.FC<StaffTeamsTabProps> = ({
         .sort((a, b) => a.nomeSquadra.localeCompare(b.nomeSquadra)),
     [squadre, selectedDisciplina]
   );
+
+  const filteredDisciplineTeams = useMemo(() => {
+    const q = teamSearch.trim().toLowerCase();
+    return disciplineTeams.filter((team) => {
+      if (teamSedeFilter && getSedeForClasse(team.classe) !== teamSedeFilter) {
+        return false;
+      }
+      if (teamBandFilter && getTeamYearBand(team.classe) !== teamBandFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        team.nomeSquadra.toLowerCase().includes(q) ||
+        team.classe.toLowerCase().includes(q) ||
+        team.capitano.toLowerCase().includes(q) ||
+        team.membri.some((m) => m.toLowerCase().includes(q))
+      );
+    });
+  }, [disciplineTeams, teamSearch, teamSedeFilter, teamBandFilter]);
 
   const disciplineBrackets = useMemo(
     () => tabelloni.filter((t) => t.disciplina === selectedDisciplina),
@@ -219,6 +248,9 @@ export const StaffTeamsTab: React.FC<StaffTeamsTabProps> = ({
     setOraInizioDefault(team.oraInizioDefault);
     setOraFineDefault(team.oraFineDefault);
     setCampoDefault(team.campoDefault);
+    const isUnscheduled =
+      team.oraInizioDefault === '00:00' && team.oraFineDefault === '00:00';
+    setAutoSyncCallups(!isUnscheduled && Boolean(team.convocazioniGenerate));
     setFeedbackMsg(null);
   };
 
@@ -306,9 +338,35 @@ export const StaffTeamsTab: React.FC<StaffTeamsTabProps> = ({
               Inserisci squadra, classe, capitano e membri per generare automaticamente le convocazioni e creare uno o più tabelloni divisi per sede e fascia classi.
             </p>
           </div>
-          <span className="font-mono text-xs text-zinc-500 tabular-nums shrink-0">
-            {squadre.length} squadre totali · {tabelloni.length} tabelloni
-          </span>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <span className="font-mono text-xs text-zinc-500 tabular-nums">
+              {squadre.length} squadre totali · {tabelloni.length} tabelloni
+            </span>
+            {onSyncDistinteToFirestore && (
+              <button
+                type="button"
+                disabled={syncingDistinte}
+                onClick={async () => {
+                  setSyncingDistinte(true);
+                  setFeedbackMsg(null);
+                  try {
+                    const count = await onSyncDistinteToFirestore();
+                    setFeedbackMsg(
+                      count > 0
+                        ? `Importate ${count} squadre delle Distinte Ufficiali 2026 (senza tabelloni né orari convocazioni).`
+                        : 'Tutte le 84 squadre delle Distinte Ufficiali 2026 sono già presenti.'
+                    );
+                  } finally {
+                    setSyncingDistinte(false);
+                  }
+                }}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#09090B] hover:bg-[#18181B] disabled:opacity-50 text-white text-xs font-display font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Database className="w-3.5 h-3.5 text-[#FF7A00]" />
+                <span>{syncingDistinte ? 'Importazione...' : 'Importa Distinte 2026 (84)'}</span>
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
@@ -588,11 +646,15 @@ export const StaffTeamsTab: React.FC<StaffTeamsTabProps> = ({
 
         {/* Right: Registered Teams Roster */}
         <section className="lg:col-span-7 bg-white border border-zinc-200 rounded-xl p-5 space-y-4">
-          <div className="flex items-center justify-between gap-3 pb-3 border-b border-zinc-100">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-zinc-100">
             <h3 className="font-display text-base font-extrabold text-[#09090B] flex items-center gap-2">
               <Users className="w-4 h-4 text-[#FF5500]" />
               <span>
-                Squadre {selectedDisciplina} ({disciplineTeams.length})
+                Squadre {selectedDisciplina} ({filteredDisciplineTeams.length}
+                {filteredDisciplineTeams.length !== disciplineTeams.length
+                  ? ` / ${disciplineTeams.length}`
+                  : ''}
+                )
               </span>
             </h3>
             <span className="text-xs font-mono text-zinc-500 tabular-nums">
@@ -601,15 +663,57 @@ export const StaffTeamsTab: React.FC<StaffTeamsTabProps> = ({
             </span>
           </div>
 
+          {disciplineTeams.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <div className="relative sm:col-span-6">
+                <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={teamSearch}
+                  onChange={(e) => setTeamSearch(e.target.value)}
+                  placeholder="Cerca squadra, classe o giocatore..."
+                  aria-label="Cerca squadra nel roster"
+                  className="w-full min-h-[38px] pl-8 pr-3 py-1.5 rounded-lg border border-zinc-300 text-xs text-[#09090B] focus:outline-none focus:border-[#FF5500]"
+                />
+              </div>
+              <select
+                aria-label="Filtra squadre per sede"
+                value={teamSedeFilter}
+                onChange={(e) => setTeamSedeFilter(e.target.value as '' | SedeIstituto)}
+                className="sm:col-span-3 min-h-[38px] px-2.5 py-1.5 rounded-lg border border-zinc-300 text-xs font-semibold text-[#09090B]"
+              >
+                <option value="">Tutte le sedi</option>
+                <option value="Panetti">Panetti</option>
+                <option value="Pitagora">Pitagora</option>
+              </select>
+              <select
+                aria-label="Filtra squadre per fascia"
+                value={teamBandFilter}
+                onChange={(e) => setTeamBandFilter(e.target.value as FasciaClassi)}
+                className="sm:col-span-3 min-h-[38px] px-2.5 py-1.5 rounded-lg border border-zinc-300 text-xs font-semibold text-[#09090B]"
+              >
+                <option value="">Tutte le classi</option>
+                <option value="1-3">1ª–3ª</option>
+                <option value="4-5">4ª–5ª</option>
+              </select>
+            </div>
+          )}
+
           {disciplineTeams.length === 0 ? (
             <div className="py-10 text-center text-sm text-zinc-500">
               Nessuna squadra ancora registrata per {selectedDisciplina}. Compila il modulo qui accanto per iniziare.
             </div>
+          ) : filteredDisciplineTeams.length === 0 ? (
+            <div className="py-10 text-center text-sm text-zinc-500">
+              Nessuna squadra trovata per i filtri selezionati.
+            </div>
           ) : (
-            <div className="divide-y divide-zinc-100">
-              {disciplineTeams.map((team) => {
+            <div className="divide-y divide-zinc-100 max-h-[680px] overflow-y-auto pr-1">
+              {filteredDisciplineTeams.map((team) => {
                 const teamSede = getSedeForClasse(team.classe);
                 const teamBand = getTeamYearBand(team.classe);
+                const isUnscheduled =
+                  team.oraInizioDefault === '00:00' && team.oraFineDefault === '00:00';
                 return (
                   <article
                     key={team.id}
@@ -642,24 +746,35 @@ export const StaffTeamsTab: React.FC<StaffTeamsTabProps> = ({
                         )}
                       </p>
 
-                      <p className="text-[11px] font-mono text-zinc-500 tabular-nums">
-                        Convocazioni: Giorno {team.giornoDefault} ·{' '}
-                        {team.oraInizioDefault}–{team.oraFineDefault} ·{' '}
-                        {team.campoDefault}
-                      </p>
+                      {isUnscheduled ? (
+                        <p className="text-[11px] font-mono text-zinc-400">
+                          Orario convocazioni: da impostare successivamente
+                        </p>
+                      ) : (
+                        <p className="text-[11px] font-mono text-zinc-500 tabular-nums">
+                          Convocazioni: Giorno {team.giornoDefault} ·{' '}
+                          {team.oraInizioDefault}–{team.oraFineDefault} ·{' '}
+                          {team.campoDefault}
+                        </p>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
+                        disabled={isUnscheduled}
                         onClick={async () => {
                           await onSyncTeamCallups(team);
                           setFeedbackMsg(
                             `Convocazioni sincronizzate per "${team.nomeSquadra}" (${team.classe}).`
                           );
                         }}
-                        title="Rigenera convocazioni per capitano e membri"
-                        className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-[#FFF7F2] border border-[#FF5500]/35 text-[#FF5500] hover:bg-[#FF5500] hover:text-white text-xs font-display font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                        title={
+                          isUnscheduled
+                            ? "Modifica la squadra per impostare l'orario prima di generare le convocazioni"
+                            : 'Rigenera convocazioni per capitano e membri'
+                        }
+                        className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-[#FFF7F2] border border-[#FF5500]/35 text-[#FF5500] hover:bg-[#FF5500] hover:text-white disabled:opacity-40 disabled:cursor-not-allowed text-xs font-display font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
                         <span>Convoca</span>

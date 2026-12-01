@@ -20,7 +20,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onLogout,
   isDemoMode,
 }) => {
-  const hasArbitro = user.arbitroTornei.length > 0;
+  const hasArbitro = user.isStaff || user.arbitroTornei.length > 0;
   const hasStaff = user.isStaff;
 
   return (

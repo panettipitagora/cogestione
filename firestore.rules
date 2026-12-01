@@ -177,9 +177,17 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidVolleySet(s) {
+      return s is map
+        && s.keys().hasAll(['a', 'b'])
+        && s.keys().hasOnly(['a', 'b'])
+        && s.a is int && s.a >= 0 && s.a <= 99
+        && s.b is int && s.b >= 0 && s.b <= 99;
+    }
+
     function isValidPartita(data) {
       return data.keys().hasAll(['disciplina', 'giorno', 'fase', 'oraInizio', 'campo', 'squadraA', 'classeA', 'squadraB', 'classeB', 'punteggioA', 'punteggioB', 'stato', 'visibile', 'updatedBy', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['disciplina', 'giorno', 'fase', 'oraInizio', 'campo', 'squadraA', 'classeA', 'squadraB', 'classeB', 'punteggioA', 'punteggioB', 'stato', 'note', 'tabelloneId', 'tabelloneNodeId', 'tabelloneTitolo', 'visibile', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['disciplina', 'giorno', 'fase', 'oraInizio', 'campo', 'squadraA', 'classeA', 'squadraB', 'classeB', 'punteggioA', 'punteggioB', 'sets', 'setCorrente', 'stato', 'note', 'tabelloneId', 'tabelloneNodeId', 'tabelloneTitolo', 'visibile', 'updatedBy', 'createdAt', 'updatedAt'])
         && isValidDisciplina(data.disciplina)
         && data.giorno in [1, 2, 3]
         && data.fase is string && data.fase.size() >= 2 && data.fase.size() <= 60
@@ -191,6 +199,15 @@ service cloud.firestore {
         && data.classeB is string && data.classeB.size() >= 2 && data.classeB.size() <= 20
         && data.punteggioA is int && data.punteggioA >= 0 && data.punteggioA <= 999
         && data.punteggioB is int && data.punteggioB >= 0 && data.punteggioB <= 999
+        && (!('setCorrente' in data) || data.setCorrente in [1, 2, 3])
+        && (!('sets' in data) || (
+          data.sets is list
+          && data.sets.size() >= 1
+          && data.sets.size() <= 3
+          && isValidVolleySet(data.sets[0])
+          && (data.sets.size() < 2 || isValidVolleySet(data.sets[1]))
+          && (data.sets.size() < 3 || isValidVolleySet(data.sets[2]))
+        ))
         && data.stato in ['in_programma', 'live', 'conclusa']
         && (!('note' in data) || (data.note is string && data.note.size() <= 300))
         && (!('tabelloneId' in data) || (data.tabelloneId is string && data.tabelloneId.size() <= 120))
