@@ -1,0 +1,162 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #F8FAFC;
+    color: #09090B;
+    overscroll-behavior-y: contain;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  a,
+  select,
+  input,
+  textarea {
+    touch-action: manipulation;
+  }
+
+  /* Previene lo zoom automatico su iPhone/iPad Safari nei campi form */
+  @media (max-width: 767px) {
+    input,
+    select,
+    textarea {
+      font-size: 16px;
+    }
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+.hero-encore-gradient {
+  background: linear-gradient(135deg, #09090B 0%, #1E1B18 60%, #FF5500 140%);
+}
+
+.surface-active-orange {
+  background: linear-gradient(135deg, #FFF7F2 0%, #FFFFFF 100%);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@keyframes stayTunedPulse {
+  0%, 80%, 100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-4px);
+  }
+}
+
+.stay-tuned-dot-1 {
+  animation: stayTunedPulse 1.4s infinite ease-in-out;
+  animation-delay: 0s;
+}
+
+.stay-tuned-dot-2 {
+  animation: stayTunedPulse 1.4s infinite ease-in-out;
+  animation-delay: 0.2s;
+}
+
+.stay-tuned-dot-3 {
+  animation: stayTunedPulse 1.4s infinite ease-in-out;
+  animation-delay: 0.4s;
+}
+
+.content-auto-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 84px;
+}
+
+/* Curated spreadsheet calendar cell colors — high contrast with #09090B ink */
+.cal-cell-pink { background-color: #FBCFE8; border-color: #F472B6; }
+.cal-badge-pink { background-color: #F9A8D4; color: #831843; }
+.cal-swatch-pink { background-color: #EC4899; }
+
+.cal-cell-magenta { background-color: #F9A8D4; border-color: #EC4899; }
+.cal-badge-magenta { background-color: #F472B6; color: #500724; }
+.cal-swatch-magenta { background-color: #DB2777; }
+
+.cal-cell-amber { background-color: #FEF3C7; border-color: #FCD34D; }
+.cal-badge-amber { background-color: #FDE68A; color: #78350F; }
+.cal-swatch-amber { background-color: #F59E0B; }
+
+.cal-cell-yellow { background-color: #FEF08A; border-color: #EAB308; }
+.cal-badge-yellow { background-color: #FDE047; color: #713F12; }
+.cal-swatch-yellow { background-color: #CA8A04; }
+
+.cal-cell-blue { background-color: #BAE6FD; border-color: #38BDF8; }
+.cal-badge-blue { background-color: #7DD3FC; color: #0C4A6E; }
+.cal-swatch-blue { background-color: #0284C7; }
+
+.cal-cell-green { background-color: #BBF7D0; border-color: #4ADE80; }
+.cal-badge-green { background-color: #86EFAC; color: #14532D; }
+.cal-swatch-green { background-color: #16A34A; }
+
+.cal-cell-purple { background-color: #F3E8FF; border-color: #D8B4FE; }
+.cal-badge-purple { background-color: #E9D5FF; color: #581C87; }
+.cal-swatch-purple { background-color: #A855F7; }
+
+.cal-cell-rose { background-color: #FFE4E6; border-color: #FDA4AF; }
+.cal-badge-rose { background-color: #FECDD3; color: #881337; }
+.cal-swatch-rose { background-color: #F43F5E; }
+
+.cal-cell-red { background-color: #FECACA; border-color: #F87171; }
+.cal-badge-red { background-color: #FCA5A5; color: #7F1D1D; }
+.cal-swatch-red { background-color: #DC2626; }
+
+.cal-cell-orange { background-color: #FED7AA; border-color: #FB923C; }
+.cal-badge-orange { background-color: #FDBA74; color: #7C2D12; }
+.cal-swatch-orange { background-color: #EA580C; }
+
+.cal-cell-teal { background-color: #CCFBF1; border-color: #5EEAD4; }
+.cal-badge-teal { background-color: #99F6E4; color: #134E4A; }
+.cal-swatch-teal { background-color: #14B8A6; }
+
+.cal-cell-indigo { background-color: #E0E7FF; border-color: #A5B4FC; }
+.cal-badge-indigo { background-color: #C7D2FE; color: #312E81; }
+.cal-swatch-indigo { background-color: #6366F1; }
+
+.cal-cell-lime { background-color: #ECFCCB; border-color: #BEF264; }
+.cal-badge-lime { background-color: #D9F99D; color: #365314; }
+.cal-swatch-lime { background-color: #84CC16; }
+
+.cal-cell-slate { background-color: #E2E8F0; border-color: #94A3B8; }
+.cal-badge-slate { background-color: #CBD5E1; color: #1E293B; }
+.cal-swatch-slate { background-color: #64748B; }
+
+@media (prefers-reduced-motion: reduce) {
+  .stay-tuned-dot-1,
+  .stay-tuned-dot-2,
+  .stay-tuned-dot-3,
+  .animate-pulse,
+  .animate-spin {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+  html {
+    scroll-behavior: auto;
+  }
+}
+

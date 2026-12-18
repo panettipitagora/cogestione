@@ -1,0 +1,595 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HARDENED PRIMITIVES ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailDocId(id) {
+      return id is string && id.size() >= 24 && id.size() <= 160 && id.matches('^[a-zA-Z0-9._\\-]+@panettipitagora\\.edu\\.it$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedSchoolUser() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && request.auth.token.email.size() <= 160
+        && request.auth.token.email.matches('^[^@]+@panettipitagora\\.edu\\.it$');
+    }
+
+    function userEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function isOwner(userId) {
+      return isVerifiedSchoolUser() && request.auth.uid == userId;
+    }
+
+    function isSuperAdminTargetEmail(email) {
+      return email is string && email.lower() in [
+        'diliso.danilo@panettipitagora.edu.it',
+        'liseno.giulia@panettipitagora.edu.it',
+        'lobefaro.fabiana@panettipitagora.edu.it',
+        'chiapparino.davide@panettipitagora.edu.it'
+      ];
+    }
+
+    function isSuperAdminEmail() {
+      return isVerifiedSchoolUser() && isSuperAdminTargetEmail(userEmail());
+    }
+
+    function userDocExists() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isStaff() {
+      return isSuperAdminEmail()
+        || (isVerifiedSchoolUser() && userDocExists() && getUserData().isStaff == true)
+        || (isVerifiedSchoolUser() && hasPreRoleDoc() && getPreRoleData().isStaff == true);
+    }
+
+    function isValidDisciplina(d) {
+      return d is string && d in ['Calcio', 'Pallavolo', 'Ping Pong', 'Scacchi', 'Olimpiadi'];
+    }
+
+    function isValidAmbitoConvocazione(d) {
+      return d is string && d in [
+        'Calcio',
+        'Pallavolo',
+        'Ping Pong',
+        'Scacchi',
+        'Olimpiadi',
+        'Scuola Panetti',
+        'Scuola Pitagora',
+        'Campo Di Cagno Abbrescia'
+      ];
+    }
+
+    function isValidHexColorOrEmpty(c) {
+      return c is string && (c == '' || c.matches('^#[0-9A-Fa-f]{6}$'));
+    }
+
+    function isValidBracketDisciplina(d) {
+      return d is string && d in ['Calcio', 'Pallavolo', 'Ping Pong', 'Scacchi'];
+    }
+
+    function isValidTimeStr(t) {
+      return t is string && t.size() == 5 && t.matches('^[0-2][0-9]:[0-5][0-9]$');
+    }
+
+    function isRefereeFor(disciplina) {
+      return isVerifiedSchoolUser()
+        && isValidDisciplina(disciplina)
+        && userDocExists()
+        && (getUserData().arbitroTornei is list)
+        && (disciplina in getUserData().arbitroTornei);
+    }
+
+    function isValidExternalRefereeActor(actor) {
+      return actor is string
+        && actor.size() >= 19
+        && actor.size() <= 160
+        && actor.matches('^Arbitro esterno: .{2,140}$');
+    }
+
+    function hasPreRoleDoc() {
+      return exists(/databases/$(database)/documents/pre_roles/$(userEmail()));
+    }
+
+    function getPreRoleData() {
+      return get(/databases/$(database)/documents/pre_roles/$(userEmail())).data;
+    }
+
+    // --- ENTITY VALIDATION HELPERS ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'classe', 'isStaff', 'arbitroTornei', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'sede', 'classe', 'isStaff', 'arbitroTornei', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.email is string && data.email.size() >= 24 && data.email.size() <= 160
+        && data.email.matches('^[^@]+@panettipitagora\\.edu\\.it$')
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['studente', 'docente']
+        && (!('sede' in data) || data.sede in ['', 'Panetti', 'Pitagora'])
+        && data.classe is string && data.classe.size() <= 20
+        && data.isStaff is bool
+        && data.arbitroTornei is list && data.arbitroTornei.size() <= 5
+        && (data.arbitroTornei.size() == 0 || isValidDisciplina(data.arbitroTornei[0]))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPreRole(data) {
+      return data.keys().hasAll(['email', 'isStaff', 'arbitroTornei', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'isStaff', 'arbitroTornei', 'forcedRole', 'sedeOverride', 'classeOverride', 'updatedBy', 'updatedAt'])
+        && data.email is string && data.email.size() >= 24 && data.email.size() <= 160
+        && data.email.matches('^[^@]+@panettipitagora\\.edu\\.it$')
+        && data.isStaff is bool
+        && data.arbitroTornei is list && data.arbitroTornei.size() <= 5
+        && (data.arbitroTornei.size() == 0 || isValidDisciplina(data.arbitroTornei[0]))
+        && (!('forcedRole' in data) || data.forcedRole in ['', 'studente', 'docente'])
+        && (!('sedeOverride' in data) || data.sedeOverride in ['', 'Panetti', 'Pitagora'])
+        && (!('classeOverride' in data) || (data.classeOverride is string && data.classeOverride.size() <= 20))
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 160
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDocente(data) {
+      return data.keys().hasAll(['rawName', 'displayName', 'aliases', 'active', 'createdAt'])
+        && data.keys().hasOnly(['rawName', 'displayName', 'aliases', 'active', 'createdAt'])
+        && data.rawName is string && data.rawName.size() >= 2 && data.rawName.size() <= 120
+        && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 120
+        && data.aliases is list && data.aliases.size() >= 1 && data.aliases.size() <= 10
+        && data.aliases[0] is string && data.aliases[0].size() <= 160
+        && data.active is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAttivitaClasse(data) {
+      return data.keys().hasAll(['giorno', 'oraInizio', 'oraFine', 'titolo', 'luogo', 'classi', 'visibile', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['giorno', 'oraInizio', 'oraFine', 'titolo', 'tipoAttivita', 'colore', 'luogo', 'note', 'classi', 'visibile', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.giorno in [1, 2, 3]
+        && isValidTimeStr(data.oraInizio)
+        && isValidTimeStr(data.oraFine)
+        && data.titolo is string && data.titolo.size() >= 2 && data.titolo.size() <= 160
+        && (!('tipoAttivita' in data) || (data.tipoAttivita is string && data.tipoAttivita.size() <= 60))
+        && (!('colore' in data) || isValidHexColorOrEmpty(data.colore))
+        && data.luogo is string && data.luogo.size() >= 1 && data.luogo.size() <= 120
+        && (!('note' in data) || (data.note is string && data.note.size() <= 400))
+        && data.classi is list && data.classi.size() >= 1 && data.classi.size() <= 47
+        && data.classi[0] is string && data.classi[0].size() >= 2 && data.classi[0].size() <= 20
+        && data.visibile is bool
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 160
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidConvocazione(data) {
+      return data.keys().hasAll(['studenteNome', 'classe', 'squadraNome', 'disciplina', 'giorno', 'oraInizio', 'oraFine', 'campo', 'visibile', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['studenteNome', 'classe', 'squadraNome', 'disciplina', 'clausola', 'note', 'giorno', 'oraInizio', 'oraFine', 'tuttoIlGiorno', 'campo', 'visibile', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.studenteNome is string && data.studenteNome.size() >= 2 && data.studenteNome.size() <= 120
+        && data.classe is string && data.classe.size() >= 2 && data.classe.size() <= 20
+        && data.squadraNome is string && data.squadraNome.size() >= 1 && data.squadraNome.size() <= 80
+        && isValidAmbitoConvocazione(data.disciplina)
+        && (!('clausola' in data) || data.clausola in ['', 'Torneo', 'Rappresentante di Istituto', 'Gestore', 'Arbitro', 'CapoSdO', 'SdO'])
+        && (!('note' in data) || (data.note is string && data.note.size() <= 300))
+        && data.giorno in [1, 2, 3]
+        && isValidTimeStr(data.oraInizio)
+        && isValidTimeStr(data.oraFine)
+        && (!('tuttoIlGiorno' in data) || data.tuttoIlGiorno is bool)
+        && data.campo is string && data.campo.size() >= 1 && data.campo.size() <= 100
+        && data.visibile is bool
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 160
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVolleySet(s) {
+      return s is map
+        && s.keys().hasAll(['a', 'b'])
+        && s.keys().hasOnly(['a', 'b'])
+        && s.a is int && s.a >= 0 && s.a <= 99
+        && s.b is int && s.b >= 0 && s.b <= 99;
+    }
+
+    function isValidPartita(data) {
+      return data.keys().hasAll(['disciplina', 'giorno', 'fase', 'oraInizio', 'campo', 'squadraA', 'classeA', 'squadraB', 'classeB', 'punteggioA', 'punteggioB', 'stato', 'visibile', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['disciplina', 'giorno', 'fase', 'oraInizio', 'campo', 'squadraA', 'classeA', 'squadraB', 'classeB', 'punteggioA', 'punteggioB', 'sets', 'setCorrente', 'stato', 'note', 'tabelloneId', 'tabelloneNodeId', 'tabelloneTitolo', 'visibile', 'updatedBy', 'createdAt', 'updatedAt'])
+        && isValidDisciplina(data.disciplina)
+        && data.giorno in [1, 2, 3]
+        && data.fase is string && data.fase.size() >= 2 && data.fase.size() <= 60
+        && isValidTimeStr(data.oraInizio)
+        && data.campo is string && data.campo.size() >= 1 && data.campo.size() <= 100
+        && data.squadraA is string && data.squadraA.size() >= 1 && data.squadraA.size() <= 80
+        && data.classeA is string && data.classeA.size() >= 2 && data.classeA.size() <= 20
+        && data.squadraB is string && data.squadraB.size() >= 1 && data.squadraB.size() <= 80
+        && data.classeB is string && data.classeB.size() >= 2 && data.classeB.size() <= 20
+        && data.punteggioA is int && data.punteggioA >= 0 && data.punteggioA <= 999
+        && data.punteggioB is int && data.punteggioB >= 0 && data.punteggioB <= 999
+        && (!('setCorrente' in data) || (data.setCorrente is int && data.setCorrente >= 1 && data.setCorrente <= 15))
+        && (!('sets' in data) || (
+          data.sets is list
+          && data.sets.size() >= 1
+          && data.sets.size() <= 15
+          && isValidVolleySet(data.sets[0])
+          && (data.sets.size() < 2 || isValidVolleySet(data.sets[1]))
+          && (data.sets.size() < 3 || isValidVolleySet(data.sets[2]))
+        ))
+        && data.stato in ['in_programma', 'live', 'conclusa']
+        && (!('note' in data) || (data.note is string && data.note.size() <= 300))
+        && (!('tabelloneId' in data) || (data.tabelloneId is string && data.tabelloneId.size() <= 120))
+        && (!('tabelloneNodeId' in data) || (data.tabelloneNodeId is string && data.tabelloneNodeId.size() <= 40))
+        && (!('tabelloneTitolo' in data) || (data.tabelloneTitolo is string && data.tabelloneTitolo.size() <= 100))
+        && data.visibile is bool
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 160
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSquadraTorneo(data) {
+      return data.keys().hasAll(['disciplina', 'nomeSquadra', 'classe', 'capitano', 'membri', 'giornoDefault', 'oraInizioDefault', 'oraFineDefault', 'campoDefault', 'visibile', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['disciplina', 'nomeSquadra', 'classe', 'capitano', 'membri', 'giornoDefault', 'oraInizioDefault', 'oraFineDefault', 'campoDefault', 'convocazioniGenerate', 'visibile', 'updatedBy', 'createdAt', 'updatedAt'])
+        && isValidDisciplina(data.disciplina)
+        && data.nomeSquadra is string && data.nomeSquadra.size() >= 1 && data.nomeSquadra.size() <= 80
+        && data.classe is string && data.classe.size() >= 2 && data.classe.size() <= 20
+        && data.capitano is string && data.capitano.size() >= 2 && data.capitano.size() <= 120
+        && data.membri is list && data.membri.size() <= 25
+        && (data.membri.size() == 0 || (data.membri[0] is string && data.membri[0].size() <= 120))
+        && data.giornoDefault in [1, 2, 3]
+        && isValidTimeStr(data.oraInizioDefault)
+        && isValidTimeStr(data.oraFineDefault)
+        && data.campoDefault is string && data.campoDefault.size() >= 1 && data.campoDefault.size() <= 100
+        && (!('convocazioniGenerate' in data) || data.convocazioniGenerate is bool)
+        && data.visibile is bool
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 160
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTabelloneTorneo(data) {
+      return data.keys().hasAll(['disciplina', 'totalTeams', 'bracketSize', 'nodes', 'visibile', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['disciplina', 'titolo', 'sede', 'fascia', 'formato', 'roundRobinMode', 'totalTeams', 'bracketSize', 'nodes', 'visibile', 'updatedBy', 'createdAt', 'updatedAt'])
+        && isValidBracketDisciplina(data.disciplina)
+        && (!('titolo' in data) || (data.titolo is string && data.titolo.size() <= 100))
+        && (!('sede' in data) || data.sede in ['', 'Panetti', 'Pitagora'])
+        && (!('fascia' in data) || data.fascia in ['', '1-3', '4-5'])
+        && (!('formato' in data) || data.formato in ['eliminazione', 'girone'])
+        && (!('roundRobinMode' in data) || data.roundRobinMode in ['', 'pallavolo', 'scacchi'])
+        && data.totalTeams is int && data.totalTeams >= 0 && data.totalTeams <= 64
+        && data.bracketSize is int && data.bracketSize in [2, 4, 8, 16, 32, 64]
+        && data.nodes is list && data.nodes.size() >= 1 && data.nodes.size() <= 63
+        && data.nodes[0] is map
+        && data.visibile is bool
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 160
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGaraOlimpiadi(data) {
+      return data.keys().hasAll(['titolo', 'giorno', 'oraInizio', 'campo', 'stato', 'atleti', 'vincitoreNome', 'vincitoreClasse', 'visibile', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['titolo', 'giorno', 'oraInizio', 'campo', 'stato', 'atleti', 'vincitoreId', 'vincitoreNome', 'vincitoreClasse', 'note', 'visibile', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.titolo is string && data.titolo.size() >= 2 && data.titolo.size() <= 100
+        && data.giorno in [1, 2, 3]
+        && isValidTimeStr(data.oraInizio)
+        && data.campo is string && data.campo.size() >= 1 && data.campo.size() <= 100
+        && data.stato in ['in_programma', 'live', 'conclusa']
+        && data.atleti is list && data.atleti.size() <= 25
+        && (data.atleti.size() == 0 || data.atleti[0] is map)
+        && (!('vincitoreId' in data) || (data.vincitoreId is string && data.vincitoreId.size() <= 80))
+        && data.vincitoreNome is string && data.vincitoreNome.size() <= 120
+        && data.vincitoreClasse is string && data.vincitoreClasse.size() <= 20
+        && (!('note' in data) || (data.note is string && data.note.size() <= 300))
+        && data.visibile is bool
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 160
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidImpostazioni(data) {
+      return data.keys().hasAll(['bannerAttivo', 'bannerTitolo', 'bannerTesto', 'bannerLivello', 'regolamentoPdfUrl', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['bannerAttivo', 'bannerTitolo', 'bannerTesto', 'bannerLivello', 'regolamentoPdfUrl', 'giornoEvento', 'cineforumDriveUrl', 'demoAbilitate', 'updatedBy', 'updatedAt'])
+        && data.bannerAttivo is bool
+        && data.bannerTitolo is string && data.bannerTitolo.size() <= 120
+        && data.bannerTesto is string && data.bannerTesto.size() <= 400
+        && data.bannerLivello in ['info', 'urgente']
+        && data.regolamentoPdfUrl is string && data.regolamentoPdfUrl.size() <= 500
+        && (!('giornoEvento' in data) || data.giornoEvento in [0, 1, 2, 3, 4])
+        && (!('cineforumDriveUrl' in data) || (data.cineforumDriveUrl is string && data.cineforumDriveUrl.size() <= 500))
+        && (!('demoAbilitate' in data) || data.demoAbilitate in [0, 1])
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 160
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLimBroadcast(data) {
+      return data.keys().hasAll(['targetScope', 'targetClasses', 'suonoNonce', 'urgenzaAttiva', 'urgenzaTitolo', 'urgenzaTesto', 'visibile', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['targetScope', 'targetClasses', 'suonoNonce', 'urgenzaAttiva', 'urgenzaTitolo', 'urgenzaTesto', 'visibile', 'updatedBy', 'updatedAt'])
+        && data.targetScope in ['all', 'classi', 'laboratori', 'specific_classes']
+        && data.targetClasses is list && data.targetClasses.size() <= 47
+        && (data.targetClasses.size() == 0 || (data.targetClasses[0] is string && data.targetClasses[0].size() >= 2 && data.targetClasses[0].size() <= 20))
+        && data.suonoNonce is int && data.suonoNonce >= 0
+        && data.urgenzaAttiva is bool
+        && data.urgenzaTitolo is string && data.urgenzaTitolo.size() <= 120
+        && data.urgenzaTesto is string && data.urgenzaTesto.size() <= 400
+        && data.visibile is bool
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 160
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSegnalazione(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'note', 'stato', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'note', 'stato', 'createdAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.email is string && data.email.size() >= 24 && data.email.size() <= 160
+        && data.email.matches('^[^@]+@panettipitagora\\.edu\\.it$')
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.note is string && data.note.size() <= 400
+        && data.stato in ['aperta', 'risolta']
+        && data.createdAt is timestamp;
+    }
+
+    // --- COLLECTION RULES ---
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isStaff());
+      allow list: if isStaff();
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().email.lower() == userEmail()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdminEmail()
+          || (
+            incoming().isStaff == (hasPreRoleDoc() && getPreRoleData().isStaff == true)
+            && incoming().arbitroTornei == (hasPreRoleDoc() ? getPreRoleData().arbitroTornei : [])
+          )
+        );
+      allow update: if isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (!isSuperAdminTargetEmail(existing().email) || incoming().isStaff == true)
+        && (
+          isStaff()
+          || (
+            isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['sede', 'classe', 'displayName', 'updatedAt'])
+            && incoming().isStaff == existing().isStaff
+            && incoming().arbitroTornei == existing().arbitroTornei
+            && incoming().role == existing().role
+            && (existing().classe == '' || incoming().classe == existing().classe)
+            && (!('sede' in existing()) || existing().sede == '' || incoming().sede == existing().sede || existing().role == 'docente')
+          )
+        );
+      allow delete: if isValidId(userId) && isStaff() && !isSuperAdminTargetEmail(existing().email);
+    }
+
+    match /pre_roles/{emailKey} {
+      allow get: if isValidEmailDocId(emailKey) && isVerifiedSchoolUser() && (emailKey == userEmail() || isStaff());
+      allow list: if isStaff();
+      allow create, update: if isValidEmailDocId(emailKey)
+        && isStaff()
+        && isValidPreRole(incoming())
+        && incoming().email.lower() == emailKey
+        && incoming().updatedAt == request.time
+        && (!isSuperAdminTargetEmail(emailKey) || incoming().isStaff == true);
+      allow delete: if isValidEmailDocId(emailKey) && isStaff() && !isSuperAdminTargetEmail(emailKey);
+    }
+
+    match /docenti/{docId} {
+      allow get: if isValidId(docId) && isVerifiedSchoolUser() && (resource.data.active == true || isStaff());
+      allow list: if isVerifiedSchoolUser() && resource.data.active == true;
+      allow create: if isValidId(docId) && isStaff() && isValidDocente(incoming()) && incoming().createdAt == request.time;
+      allow update: if isValidId(docId) && isStaff() && isValidDocente(incoming()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(docId) && isStaff();
+    }
+
+    match /attivita_classi/{activityId} {
+      allow get: if isValidId(activityId) && (resource.data.visibile == true || isStaff());
+      allow list: if resource.data.visibile == true;
+      allow create: if isValidId(activityId)
+        && isStaff()
+        && isValidAttivitaClasse(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(activityId)
+        && isStaff()
+        && isValidAttivitaClasse(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(activityId) && isStaff();
+    }
+
+    match /convocazioni_tornei/{convId} {
+      allow get: if isValidId(convId) && (resource.data.visibile == true || isStaff());
+      allow list: if resource.data.visibile == true;
+      allow create: if isValidId(convId)
+        && isStaff()
+        && isValidConvocazione(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(convId)
+        && isStaff()
+        && isValidConvocazione(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(convId) && isStaff();
+    }
+
+    match /partite_tornei/{matchId} {
+      allow get: if isValidId(matchId) && (resource.data.visibile == true || isStaff());
+      allow list: if resource.data.visibile == true;
+      allow create: if isValidId(matchId)
+        && isValidPartita(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isStaff()
+          || isRefereeFor(incoming().disciplina)
+          || isValidExternalRefereeActor(incoming().updatedBy)
+        );
+      allow update: if isValidId(matchId)
+        && isValidPartita(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isStaff()
+          || (
+            (isRefereeFor(existing().disciplina) || isValidExternalRefereeActor(incoming().updatedBy))
+            && incoming().disciplina == existing().disciplina
+            && incoming().visibile == existing().visibile
+          )
+        );
+      allow delete: if isValidId(matchId) && (isStaff() || isRefereeFor(existing().disciplina));
+    }
+
+    match /squadre_tornei/{teamId} {
+      allow get: if isValidId(teamId) && (resource.data.visibile == true || isStaff());
+      allow list: if resource.data.visibile == true;
+      allow create: if isValidId(teamId)
+        && isStaff()
+        && isValidSquadraTorneo(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(teamId)
+        && isStaff()
+        && isValidSquadraTorneo(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(teamId) && isStaff();
+    }
+
+    match /tabelloni_tornei/{bracketId} {
+      allow get: if isValidId(bracketId) && (resource.data.visibile == true || isStaff());
+      allow list: if resource.data.visibile == true;
+      allow create: if isValidId(bracketId)
+        && isValidTabelloneTorneo(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isStaff() || isRefereeFor(incoming().disciplina));
+      allow update: if isValidId(bracketId)
+        && isValidTabelloneTorneo(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isStaff()
+          || (
+            (isRefereeFor(existing().disciplina) || isValidExternalRefereeActor(incoming().updatedBy))
+            && incoming().disciplina == existing().disciplina
+            && incoming().diff(existing()).affectedKeys().hasOnly(['nodes', 'updatedBy', 'updatedAt'])
+            && incoming().nodes.size() >= existing().nodes.size()
+          )
+        );
+      allow delete: if isValidId(bracketId) && isStaff();
+    }
+
+    match /olimpiadi_gare/{garaId} {
+      allow get: if isValidId(garaId) && (resource.data.visibile == true || isStaff());
+      allow list: if resource.data.visibile == true;
+      allow create: if isValidId(garaId)
+        && isValidGaraOlimpiadi(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isStaff()
+          || isRefereeFor('Olimpiadi')
+          || (
+            isValidExternalRefereeActor(incoming().updatedBy)
+            && garaId.matches('^olimp_(surgent_test|plank|funicella_30s|piegamenti|side_plank)$')
+          )
+        );
+      allow update: if isValidId(garaId)
+        && isValidGaraOlimpiadi(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isStaff()
+          || isRefereeFor('Olimpiadi')
+          || (
+            isValidExternalRefereeActor(incoming().updatedBy)
+            && incoming().titolo == existing().titolo
+            && incoming().giorno == existing().giorno
+            && incoming().oraInizio == existing().oraInizio
+            && incoming().campo == existing().campo
+            && incoming().visibile == existing().visibile
+            && incoming().atleti.size() >= existing().atleti.size()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'stato',
+              'atleti',
+              'vincitoreId',
+              'vincitoreNome',
+              'vincitoreClasse',
+              'note',
+              'updatedBy',
+              'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(garaId) && (isStaff() || isRefereeFor('Olimpiadi'));
+    }
+
+    match /impostazioni/{settingId} {
+      allow get: if isValidId(settingId) && (settingId == 'evento' || isVerifiedSchoolUser());
+      allow list: if isVerifiedSchoolUser() && resource.data.bannerLivello in ['info', 'urgente'];
+      allow create, update: if isValidId(settingId)
+        && isStaff()
+        && isValidImpostazioni(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(settingId) && isStaff();
+    }
+
+    match /lim_broadcasts/{broadcastId} {
+      allow get: if isValidId(broadcastId) && (broadcastId == 'corrente' || isSuperAdminEmail());
+      allow list: if resource.data.visibile == true;
+      allow create, update: if isValidId(broadcastId)
+        && broadcastId == 'corrente'
+        && isSuperAdminEmail()
+        && isValidLimBroadcast(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(broadcastId) && isSuperAdminEmail();
+    }
+
+    match /segnalazioni_docenti/{reportId} {
+      allow get: if isValidId(reportId) && isVerifiedSchoolUser() && (resource.data.uid == request.auth.uid || isStaff());
+      allow list: if isStaff() || (isVerifiedSchoolUser() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(reportId)
+        && isVerifiedSchoolUser()
+        && isValidSegnalazione(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().email.lower() == userEmail()
+        && incoming().stato == 'aperta'
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(reportId)
+        && isStaff()
+        && isValidSegnalazione(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(reportId) && isStaff();
+    }
+  }
+}
